@@ -176,7 +176,7 @@ public:
 protected:
     TVPMoviePlayer();
 
-    iTVPSoundBuffer *GetSoundDevice();
+    class CDVDAudio *GetAudioDevice();
 
     uint32_t RefCount = 1;
     bool Visible = false;

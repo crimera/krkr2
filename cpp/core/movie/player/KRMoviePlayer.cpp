@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cmath>
 #include <cstring>
 #include <thread>
 
@@ -79,40 +80,29 @@ void TVPMoviePlayer::GetPlayRate(double *rate) {
     *rate = m_pPlayer->GetSpeed();
 }
 
-iTVPSoundBuffer *TVPMoviePlayer::GetSoundDevice() {
+CDVDAudio *TVPMoviePlayer::GetAudioDevice() {
     IDVDStreamPlayerAudio *audioplayer = m_pPlayer->GetAudioPlayer();
-    if(!audioplayer)
-        return nullptr;
-    IAEStream *audiostream = audioplayer->GetOutputDevice()->m_pAudioStream;
-    if(!audiostream)
-        return nullptr;
-    return audiostream->GetNativeImpl();
+    return audioplayer ? audioplayer->GetOutputDevice() : nullptr;
 }
 
 void TVPMoviePlayer::GetAudioBalance(long *balance) {
-    iTVPSoundBuffer *alsound = GetSoundDevice();
-    if(alsound) {
-        *balance = alsound->GetPan() * 100000;
-    }
+    if(auto *audio = GetAudioDevice())
+        *balance = std::lround(audio->GetPan() * 100000);
 }
 
 void TVPMoviePlayer::SetAudioBalance(long balance) {
-    iTVPSoundBuffer *alsound = GetSoundDevice();
-    if(alsound) {
-        alsound->SetPan(balance / 100000.0f);
-    }
+    if(auto *audio = GetAudioDevice())
+        audio->SetPan(balance / 100000.0f);
 }
 
 void TVPMoviePlayer::SetAudioVolume(long volume) {
-    iTVPSoundBuffer *alsound = GetSoundDevice();
-    if(alsound)
-        alsound->SetVolume(volume / 100000.f);
+    if(auto *audio = GetAudioDevice())
+        audio->SetVolume(volume / 100000.f);
 }
 
 void TVPMoviePlayer::GetAudioVolume(long *volume) {
-    iTVPSoundBuffer *alsound = GetSoundDevice();
-    if(alsound)
-        *volume = alsound->GetVolume() * 100000;
+    if(auto *audio = GetAudioDevice())
+        *volume = std::lround(audio->GetVolume() * 100000);
 }
 
 void TVPMoviePlayer::GetNumberOfAudioStream(unsigned long *streamCount) {

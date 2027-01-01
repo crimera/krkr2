@@ -20,7 +20,12 @@ public:
 
     ~CDVDAudio();
 
-    // void SetVolume(float fVolume);
+    // Scripts may set these before the first packet creates the stream, so they
+    // are kept here and given to every stream.
+    void SetVolume(float volume); // 0 - 1
+    float GetVolume() const { return m_volume; }
+    void SetPan(float pan); // -1 - 1
+    float GetPan() const { return m_pan; }
     // void SetDynamicRangeCompression(long drc);
     // float GetCurrentAttenuation();
     void Pause();
@@ -79,6 +84,8 @@ protected:
     bool m_bPaused;
 
     std::atomic_bool m_bAbort{};
+    std::atomic<float> m_volume{ 1.0f };
+    std::atomic<float> m_pan{ 0.0f };
     CDVDClock *m_pClock;
 };
 NS_KRMOVIE_END

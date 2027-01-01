@@ -9,6 +9,7 @@
 #endif
 
 #include "AEStreamData.h"
+#include "WaveMixer.h"
 #include <thread>
 
 NS_KRMOVIE_BEGIN
@@ -52,6 +53,10 @@ bool CDVDAudio::Create(const DVDAudioFrame &audioframe, AVCodecID codec,
     m_pAudioStream = CAEFactory::MakeStream(format, options, this);
     if(!m_pAudioStream)
         return false;
+    if(auto *output = m_pAudioStream->GetNativeImpl()) {
+        output->SetVolume(m_volume);
+        output->SetPan(m_pan);
+    }
 
     m_sampeRate = audioframe.format.m_sampleRate;
     m_iBitsPerSample = audioframe.bits_per_sample;
@@ -145,12 +150,20 @@ void CDVDAudio::Drain() {
         m_pAudioStream->Drain(true);
 }
 
-// void CDVDAudio::SetVolume(float volume)
-// {
-//   CSingleLock lock (m_critSection);
-//   if (m_pAudioStream)
-//     m_pAudioStream->SetVolume(volume);
-// }
+void CDVDAudio::SetVolume(float volume) {
+    m_volume = volume;
+    // Not under m_critSection: AddPackets holds it while the device is full.
+    if(m_pAudioStream)
+        if(auto *output = m_pAudioStream->GetNativeImpl())
+            output->SetVolume(volume);
+}
+
+void CDVDAudio::SetPan(float pan) {
+    m_pan = pan;
+    if(m_pAudioStream)
+        if(auto *output = m_pAudioStream->GetNativeImpl())
+            output->SetPan(pan);
+}
 
 // void CDVDAudio::SetDynamicRangeCompression(long drc)
 // {
