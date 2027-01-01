@@ -40,6 +40,9 @@ krkr2 --list-settings
 ## License
 
 KrKr2's own code is released under the MIT License; see [LICENSE](LICENSE).
+Some files are GPL, including the Hxv4 archive decoder and parts of the video
+player, so a build that contains them is covered by the GPL. See
+[CREDITS.md](CREDITS.md).
 
 KrKr2 is an independent runtime derived from the KiriKiri / KiriKiri Z (krkrz)
 ecosystem. Files originating from or adapted from those upstream projects remain

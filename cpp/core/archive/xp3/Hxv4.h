@@ -1,3 +1,4 @@
+// Based on xp3_inspect.py from capacitor1/xp3hxv4 (GPL-3.0); see CREDITS.md.
 // Hxv4 (hashed-name, per-file-filtered XP3) support.
 // Key material is never built in: it is read from a user supplied file.
 // This module has no engine dependency so that it can be tested standalone.

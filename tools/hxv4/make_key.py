@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Based on xp3_inspect.py from capacitor1/xp3hxv4 (GPL-3.0); see CREDITS.md.
 """Convert a recovered Hxv4 parameter JSON into the engine's hxv4.key file.
 
 Usage: make_key.py PARAMS.json OUT.key [--suffix xp3hnp]

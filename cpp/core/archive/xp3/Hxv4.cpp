@@ -1,3 +1,4 @@
+// Based on xp3_inspect.py from capacitor1/xp3hxv4 (GPL-3.0); see CREDITS.md.
 #include "Hxv4.h"
 
 #include <algorithm>
