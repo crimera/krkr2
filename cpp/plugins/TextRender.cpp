@@ -306,7 +306,7 @@ public:
     void clear();
     void done();
 
-    void newline() { G_PluginLog.warn("no support newline"); }
+    void newline();
 
     void resetFont();
     void resetStyle();
@@ -1149,6 +1149,14 @@ void TextRenderBase::updateFont() {
 void TextRenderBase::done() {
     dbg_print(TJS_W("flush character buffer"));
     flush();
+}
+
+void TextRenderBase::newline() {
+    flush();
+    // Adds no blank line. m_isBeginningOfLine is not usable here: it stays set
+    // when flush() wraps the pending word onto a new line.
+    if(!m_characters.empty() && m_characters.back().y == m_y)
+        performLinebreak();
 }
 
 // fontScale is set once per language and outlives every reset.
