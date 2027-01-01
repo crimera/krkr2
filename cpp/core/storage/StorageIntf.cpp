@@ -826,16 +826,31 @@ extern ttstr TVPChopStorageExt(const ttstr &name) {
 #define TVP_AUTO_PATH_HASH_SIZE 1024
 std::vector<ttstr> TVPAutoPathList;
 tTJSHashCache<ttstr, ttstr> TVPAutoPathCache(TVP_DEFAULT_AUTOPATH_CACHE_NUM);
-tTJSHashTable<ttstr, ttstr, tTJSHashFunc<ttstr>, TVP_AUTO_PATH_HASH_SIZE>
-    TVPAutoPathTable;
-bool AutoPathTableInit = false;
+// Archive contents never change while loose files do (every save), so both are
+// kept apart. Order is the index in TVPAutoPathList: the last path wins.
+struct tTVPAutoPathEntry {
+    ttstr Path;
+    size_t Order;
+};
+struct tTVPAutoPathTable {
+    tTJSHashTable<ttstr, tTVPAutoPathEntry, tTJSHashFunc<ttstr>,
+                  TVP_AUTO_PATH_HASH_SIZE>
+        Files;
+    bool Init = false;
+
+    void Clear() {
+        Files.Clear();
+        Init = false;
+    }
+};
+static tTVPAutoPathTable TVPAutoPathArchives, TVPAutoPathLocal;
 
 //---------------------------------------------------------------------------
 static void TVPClearAutoPathCache() {
     tTJSCriticalSectionHolder lock(TVPCreateStreamCS);
     TVPAutoPathCache.Clear();
-    TVPAutoPathTable.Clear();
-    AutoPathTableInit = false;
+    TVPAutoPathArchives.Clear();
+    TVPAutoPathLocal.Clear();
 }
 
 //---------------------------------------------------------------------------
@@ -908,7 +923,11 @@ struct tTVPNestedAutoPathEntry {
 static std::map<std::string, std::vector<tTVPNestedAutoPathEntry>>
     TVPNestedAutoPathCache;
 
-static tjs_uint TVPAddNestedAutoPathEntries(const ttstr &path) {
+static ttstr TVPAutoPathKey(const ttstr &file) {
+    return tTVPArchive::AutoPathKey ? tTVPArchive::AutoPathKey(file) : file;
+}
+
+static tjs_uint TVPAddNestedAutoPathEntries(const ttstr &path, size_t order) {
     ttstr local = path;
     try {
         TVPGetLocalName(local);
@@ -947,20 +966,22 @@ static tjs_uint TVPAddNestedAutoPathEntries(const ttstr &path) {
     }
 
     for(const auto &entry : cached->second)
-        TVPAutoPathTable.Add(ttstr(entry.name.c_str()),
-                             ttstr(entry.uri.c_str()));
+        TVPAutoPathLocal.Files.Add(TVPAutoPathKey(ttstr(entry.name.c_str())),
+                                   { ttstr(entry.uri.c_str()), order });
     return (tjs_uint)cached->second.size();
 }
 
 //---------------------------------------------------------------------------
 static tjs_uint TVPRebuildAutoPathTable() {
     // rebuild auto path table
-    if(AutoPathTableInit)
+    if(TVPAutoPathArchives.Init && TVPAutoPathLocal.Init)
         return 0;
 
     tTJSCriticalSectionHolder cs_holder(TVPCreateStreamCS);
 
-    TVPAutoPathTable.Clear();
+    const bool archives = !TVPAutoPathArchives.Init;
+    const bool local = !TVPAutoPathLocal.Init;
+    const auto initial_key = tTVPArchive::AutoPathKey;
 
     tjs_uint64 tick = TVPGetTickCount();
     TVPAddLog((const tjs_char *)TVPInfoRebuildingAutoPath);
@@ -970,20 +991,26 @@ static tjs_uint TVPRebuildAutoPathTable() {
     std::vector<ttstr>::iterator it;
     for(it = TVPAutoPathList.begin(); it != TVPAutoPathList.end(); it++) {
         const ttstr &path = *it;
+        const size_t order = it - TVPAutoPathList.begin();
         tjs_uint count = 0;
 
         const tjs_char *sharp_pos =
             TJS_strchr(path.c_str(), TVPArchiveDelimiter);
+        if(sharp_pos ? !archives : !local)
+            continue;
         if(sharp_pos) {
             // this storagename indicates a file in an archive
 
             ttstr arcname(path, (int)(sharp_pos - path.c_str()));
             ttstr in_arc_name(sharp_pos + 1);
             tTVPArchive::NormalizeInArchiveStorageName(in_arc_name);
-            tjs_int in_arc_name_len = in_arc_name.GetLen();
 
             tTVPArchive *arc;
             arc = TVPArchiveCache.Get(arcname);
+            const ttstr plain_path(in_arc_name);
+            in_arc_name = arc->MapPath(plain_path);
+            const bool hashed = in_arc_name != plain_path;
+            tjs_int in_arc_name_len = in_arc_name.GetLen();
 
             try {
                 tjs_uint storagecount = arc->GetCount();
@@ -999,7 +1026,9 @@ static tjs_uint TVPRebuildAutoPathTable() {
                             if(!TJS_strchr(name.c_str() + in_arc_name_len,
                                            TJS_W('/'))) {
                                 ttstr sname = TVPExtractStorageName(name);
-                                TVPAutoPathTable.Add(sname, path);
+                                TVPAutoPathArchives.Files.Add(
+                                    hashed ? sname : TVPAutoPathKey(sname),
+                                    { path, order });
                                 count++;
                             }
                         } else {
@@ -1025,10 +1054,10 @@ static tjs_uint TVPRebuildAutoPathTable() {
 
             TVPStorageMediaManager.GetListAt(path, &lister);
             for(auto &i : lister.list) {
-                TVPAutoPathTable.Add(i, path);
+                TVPAutoPathLocal.Files.Add(TVPAutoPathKey(i), { path, order });
                 count++;
             }
-            count += TVPAddNestedAutoPathEntries(path);
+            count += TVPAddNestedAutoPathEntries(path, order);
         }
 
         //		TVPAddLog(ttstr(TJS_W("(info) Path ")) + path +
@@ -1044,10 +1073,20 @@ static tjs_uint TVPRebuildAutoPathTable() {
     TVPAddLog(
         TVPFormatMessageByKey("log.storage.total_file_found_and_activated",
                               static_cast<tjs_int>(totalcount),
-                              static_cast<tjs_int>(TVPAutoPathTable.GetCount()),
+                              static_cast<tjs_int>(
+                                  TVPAutoPathArchives.Files.GetCount() +
+                                  TVPAutoPathLocal.Files.GetCount()),
                               static_cast<tjs_int>(endtick - tick)));
 
-    AutoPathTableInit = true;
+    TVPAutoPathArchives.Init = TVPAutoPathLocal.Init = true;
+
+    // Opening an archive above may have switched the table to hashed keys
+    // after plain ones were added.
+    if(tTVPArchive::AutoPathKey != initial_key) {
+        TVPAutoPathArchives.Clear();
+        TVPAutoPathLocal.Clear();
+        return TVPRebuildAutoPathTable();
+    }
 
     return totalcount;
 }
@@ -1089,10 +1128,14 @@ ttstr TVPGetPlacedPath(const ttstr &name) {
     ttstr storagename = TVPExtractStorageName(normalized);
 
     TVPRebuildAutoPathTable(); // ensure auto path table
-    ttstr *result = TVPAutoPathTable.Find(storagename);
+    const ttstr key = TVPAutoPathKey(storagename);
+    const tTVPAutoPathEntry *result = TVPAutoPathArchives.Files.Find(key);
+    const tTVPAutoPathEntry *loose = TVPAutoPathLocal.Files.Find(key);
+    if(!result || (loose && loose->Order > result->Order))
+        result = loose;
     if(result) {
         // found in table
-        ttstr found = *result + storagename;
+        ttstr found = result->Path + storagename;
         TVPAutoPathCache.Add(name, found);
         return found;
     }
@@ -1129,6 +1172,12 @@ bool TVPIsExistentStorage(const ttstr &name) {
 //---------------------------------------------------------------------------
 // TVPClearStorageCaches
 //---------------------------------------------------------------------------
+void TVPClearLocalStorageCaches() {
+    tTJSCriticalSectionHolder lock(TVPCreateStreamCS);
+    TVPAutoPathCache.Clear();
+    TVPAutoPathLocal.Clear();
+}
+
 void TVPClearStorageCaches() {
     // clear all storage related caches
     TVPClearXP3SegmentCache();

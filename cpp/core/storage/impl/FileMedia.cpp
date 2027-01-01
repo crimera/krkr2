@@ -2,6 +2,9 @@
 #include "tjsCommHead.h"
 
 #include <functional>
+#include <mutex>
+#include <string>
+#include <unordered_map>
 #include <sys/stat.h>
 
 #if defined(TVP_PLATFORM_WINDOWS)
@@ -243,6 +246,72 @@ static int _utf8_strcasecmp(const char *a, const char *b) {
     return *a - *b;
 }
 
+#if !defined(TVP_PLATFORM_WINDOWS)
+// Finds 'name' in 'directory' (which ends with '/') ignoring ASCII case and
+// replaces it by the real entry name. Storage names are resolved for every
+// existence check, so listing each folder on the way would dominate them,
+// above all on Android shared storage.
+static bool TVPMatchDirectoryEntry(const std::string &directory,
+                                   std::string &name, bool isFolder) {
+    static std::mutex mutex;
+    static std::unordered_map<std::string, std::string> folders;
+    static std::unordered_map<std::string, bool> ignoresCase;
+    std::lock_guard<std::mutex> lock(mutex);
+
+    struct stat st{}, other{};
+    const std::string path = directory + name;
+    if(isFolder) {
+        const auto known = folders.find(path);
+        if(known != folders.end()) {
+            if(!stat((directory + known->second).c_str(), &st) &&
+               S_ISDIR(st.st_mode)) {
+                name = known->second;
+                return true;
+            }
+            folders.erase(known);
+        }
+    } else {
+        if(!stat(path.c_str(), &st))
+            return true;
+        // On a file system that ignores case the lookup above was final.
+        auto known = ignoresCase.find(directory);
+        if(known == ignoresCase.end()) {
+            std::string swapped = directory;
+            for(auto it = swapped.rbegin(); it != swapped.rend(); ++it)
+                if((*it >= 'a' && *it <= 'z') || (*it >= 'A' && *it <= 'Z')) {
+                    *it ^= 0x20;
+                    break;
+                }
+            const bool ignores = swapped != directory &&
+                !stat(directory.c_str(), &st) &&
+                !stat(swapped.c_str(), &other) && st.st_ino == other.st_ino &&
+                st.st_dev == other.st_dev;
+            if(stat(directory.c_str(), &st))
+                return false; // no such folder; do not remember that
+            known = ignoresCase.emplace(directory, ignores).first;
+        }
+        if(known->second)
+            return false;
+    }
+
+    DIR *dirp = opendir(directory.c_str());
+    if(!dirp) // may be traversable without being listable
+        return isFolder && !stat(path.c_str(), &st) && S_ISDIR(st.st_mode);
+    bool found = false;
+    while(const dirent *entry = readdir(dirp)) {
+        if(!_utf8_strcasecmp(name.c_str(), entry->d_name)) {
+            name = entry->d_name;
+            found = true;
+            break;
+        }
+    }
+    closedir(dirp);
+    if(found && isFolder)
+        folders[path] = name;
+    return found;
+}
+#endif
+
 #if defined(TVP_PLATFORM_IOS)
 const std::vector<std::string> &TVPGetApplicationHomeDirectory();
 const std::vector<ttstr> &_getPrefixPath() {
@@ -339,34 +408,22 @@ void tTVPFileMedia::GetLocallyAccessibleName(ttstr &name) {
             ++ptr_end;
         if(ptr_end == ptr)
             break;
-#if !defined(TVP_PLATFORM_ANDROID)
         const tjs_char *ptr_cur = ptr;
-#endif
         ttstr component(ptr, ptr_end - ptr);
-        tTJSNarrowStringHolder walker(component.c_str());
         while(*ptr_end && *ptr_end == TJS_W('/'))
             ++ptr_end;
         ptr = ptr_end;
 
-        DIR *dirp;
-        struct dirent *direntp;
         newname += "/";
-        if((dirp = opendir(tTJSNarrowStringHolder(newname.c_str())))) {
-            bool found = false;
-            while((direntp = readdir(dirp)) != nullptr) {
-                if(!_utf8_strcasecmp(walker, direntp->d_name)) {
-                    newname += direntp->d_name;
-                    found = true;
-                    break;
-                }
-            }
-            closedir(dirp);
-            if(found)
-                continue;
+        std::string entry = component.AsU8String();
+        if(TVPMatchDirectoryEntry(newname.AsU8String(), entry, *ptr != 0)) {
+            newname += entry.c_str();
+            continue;
         }
 #if defined(TVP_PLATFORM_ANDROID)
         // Android permits traversal of /data and /data/user without listing
         // them. Resume case matching once we reach the app-private directory.
+        (void)ptr_cur;
         newname += component;
 #else
         newname += ptr_cur;

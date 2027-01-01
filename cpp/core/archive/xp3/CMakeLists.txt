@@ -5,6 +5,7 @@ set(ARCHIVE_XP3_PATH ${CMAKE_CURRENT_LIST_DIR})
 
 add_library(${PROJECT_NAME} STATIC
     ${ARCHIVE_XP3_PATH}/XP3Archive.cpp
+    ${ARCHIVE_XP3_PATH}/Hxv4.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PUBLIC

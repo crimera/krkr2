@@ -225,6 +225,9 @@ void tTVPXP3Archive::ReadIndex(tTJSBinaryStream *st, tjs_int64 off,
         TVPInfoTryingToReadXp3VirtualFileSystemInformationFrom, ArchiveName));
 
     int segmentcount = 0;
+    tjs_uint64 hxv4_offset = 0;
+    tjs_uint hxv4_size = 0;
+    unsigned hxv4_flags = 0;
     try {
         // retrieve archive offset
         if(off < 0)
@@ -292,6 +295,17 @@ void tTVPXP3Archive::ReadIndex(tTJSBinaryStream *st, tjs_int64 off,
             } else {
                 // unknown encode method
                 TVPThrowExceptionMessage(TVPReadError);
+            }
+
+            static const tjs_uint8 cn_Hxv4[] = { 'H', 'x', 'v', '4' };
+            tjs_uint ch_hxv4_start = 0;
+            tjs_uint ch_hxv4_size = index_size;
+            if(FindChunk(indexdata, cn_Hxv4, ch_hxv4_start, ch_hxv4_size) &&
+               ch_hxv4_size >= 14) {
+                hxv4_offset = ReadI64FromMem(indexdata + ch_hxv4_start) +
+                    offset;
+                hxv4_size = ReadI32FromMem(indexdata + ch_hxv4_start + 8);
+                hxv4_flags = ReadI16FromMem(indexdata + ch_hxv4_start + 12);
             }
 
             // read index information from memory
@@ -393,6 +407,10 @@ void tTVPXP3Archive::ReadIndex(tTJSBinaryStream *st, tjs_int64 off,
                 break; // continue reading index when the bit sets
         }
 
+        if(hxv4_size && normalizeName)
+            ApplyHxv4(st, hxv4_offset, hxv4_size, hxv4_flags,
+                      ItemVector.size() > 1 ? ItemVector[1].Name : ttstr());
+
         // sort item vector by its name (required for tTVPArchive
         // specification)
         if(normalizeName)
@@ -408,6 +426,90 @@ void tTVPXP3Archive::ReadIndex(tTJSBinaryStream *st, tjs_int64 off,
 
     TVPAddLog(TVPFormatMessage(TVPInfoDoneWithContains, ttstr(Count),
                                ttstr(segmentcount)));
+}
+
+//---------------------------------------------------------------------------
+namespace {
+    ttstr FromHex(const std::string &hex) { return ttstr(hex.c_str()); }
+
+    ttstr Hxv4FileKey(const ttstr &file) {
+        return FromHex(krkr::hxv4::HashFile(file.c_str()));
+    }
+
+    // KRKR2_HXV4_KEY, otherwise "hxv4.key" next to the archive.
+    bool LoadHxv4Keys(const ttstr &archive) {
+        if(krkr::hxv4::HasKeys())
+            return true;
+        ttstr name;
+        if(const char *path = std::getenv("KRKR2_HXV4_KEY"))
+            name = TVPNormalizeStorageName(ttstr(path));
+        else
+            name = TVPExtractStoragePath(archive) + TJS_W("hxv4.key");
+        if(!TVPIsExistentStorageNoSearch(name))
+            return false;
+        std::unique_ptr<tTJSBinaryStream> in(
+            TVPCreateStream(name, TJS_BS_READ));
+        const auto size = in->GetSize();
+        if(size > 4 * 1024 * 1024)
+            return false;
+        std::vector<std::uint8_t> data(static_cast<size_t>(size));
+        in->ReadBuffer(data.data(), static_cast<tjs_uint>(size));
+        return krkr::hxv4::LoadKeys(data);
+    }
+} // namespace
+
+ttstr tTVPXP3Archive::MapName(const ttstr &name) const {
+    return HashedNames ? FromHex(krkr::hxv4::HashName(name.c_str())) : name;
+}
+
+ttstr tTVPXP3Archive::MapPath(const ttstr &path) const {
+    return HashedNames
+        ? FromHex(krkr::hxv4::HashPath(path.c_str()) + "/")
+        : path;
+}
+
+void tTVPXP3Archive::ApplyHxv4(tTJSBinaryStream *st, tjs_uint64 offset,
+                               tjs_uint size, unsigned flags,
+                               const ttstr &secondName) {
+    if(!LoadHxv4Keys(ArchiveName)) {
+        TVPAddImportantLog(
+            TJS_W("[archive] Hxv4 archive needs hxv4.key next to it: ") +
+            ArchiveName);
+        return;
+    }
+    if(size > 64 * 1024 * 1024)
+        TVPThrowExceptionMessage(TVPReadError);
+    std::vector<std::uint8_t> payload(size);
+    st->SetPosition(offset);
+    st->ReadBuffer(payload.data(), size);
+    std::vector<krkr::hxv4::Record> records;
+    if(!krkr::hxv4::DecodeTable(payload, flags, records)) {
+        TVPAddImportantLog(
+            TJS_W("[archive] hxv4.key does not match archive: ") +
+            ArchiveName);
+        return;
+    }
+
+    // Entry 0 is a warning text. In the boot archive a plain "startup.tjs"
+    // decoy follows it, and table numbers start after the warning.
+    const size_t base = secondName == TJS_W("startup.tjs") ? 1 : 0;
+    std::vector<tArchiveItem> items;
+    items.reserve(records.size());
+    for(const auto &record : records) {
+        const size_t index = record.entry + base;
+        if(record.slot || index >= ItemVector.size())
+            continue;
+        tArchiveItem item = ItemVector[index];
+        item.Name = FromHex(record.name);
+        if(item.IsProtected && !(base && index == 1))
+            item.Hxv4 = std::make_shared<const krkr::hxv4::Filter>(
+                krkr::hxv4::MakeFilter(record.key, flags));
+        items.push_back(std::move(item));
+    }
+    ItemVector = std::move(items);
+    Count = static_cast<tjs_int>(ItemVector.size());
+    HashedNames = true;
+    AutoPathKey = Hxv4FileKey;
 }
 
 //---------------------------------------------------------------------------
@@ -461,7 +563,7 @@ void tTVPXP3Archive::HandleProtectedRead(const tArchiveItem &item) {
     // 有解码器就不是"原样放行"，不打扰。判据只取 extraction filter：
     // 本仓库唯一的解码器安装点（cpp/plugins/xp3filter.cpp:541-563）成对安装
     // extraction/content 两个 filter，不存在只装 content filter 的配置。
-    if(TVPXP3ArchiveExtractionFilter)
+    if(TVPXP3ArchiveExtractionFilter || HashedNames)
         return;
 
     switch(ProtectedEntryMode()) {
@@ -935,6 +1037,9 @@ tjs_uint tTVPXP3ArchiveStream::Read(void *buffer, tjs_uint read_size) {
             // read directly from stream
             Stream->ReadBuffer((tjs_uint8 *)buffer + write_size, one_size);
         }
+
+        if(auto filter = Owner->GetHxv4Filter(StorageIndex))
+            filter->Apply((tjs_uint8 *)buffer + write_size, one_size, CurPos);
 
         // execute filter (for encryption method)
         if(TVPXP3ArchiveExtractionFilter) {

@@ -249,13 +249,29 @@ namespace krkr::launch {
                 check(std::chrono::steady_clock::now() < deadline, "timeout");
                 check(!cancel || !cancel(), "cancelled");
             }
+            // Hxv4 archives open with a warning entry whose name and sizes are
+            // deliberately invalid; the runtime ignores it as well.
+            static bool isHxv4(View data) {
+                View tag;
+                while(!data.empty()) {
+                    chunk(data, tag);
+                    if(tag == "Hxv4")
+                        return true;
+                }
+                return false;
+            }
             void parse(View data, Size length) {
                 View tag;
+                bool skipWarning = files.empty() && isHxv4(data);
                 while(!data.empty()) {
                     poll();
                     auto file = chunk(data, tag);
                     if(tag != "File")
                         continue;
+                    if(skipWarning) {
+                        skipWarning = false;
+                        continue;
+                    }
                     check(files.size() < 200000, "limit_exceeded");
                     View info, segments;
                     while(!file.empty()) {

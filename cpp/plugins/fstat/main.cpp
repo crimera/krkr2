@@ -386,7 +386,7 @@ public:
                           TJS_W("Failed"));
             } else {
                 // 削除に成功した場合はストレージキャッシュをクリア
-                TVPClearStorageCaches();
+                TVPClearLocalStorageCaches();
             }
         }
         return r;
@@ -424,7 +424,7 @@ public:
                 TVPAddLog(ttstr(TJS_W("moveFile : ")) + fromFile + ", " +
                           toFile + TJS_W("Failed"));
             } else {
-                TVPClearStorageCaches();
+                TVPClearLocalStorageCaches();
             }
         }
         return r;
@@ -805,7 +805,7 @@ private:
     static bool _copyFile(const ttstr &from, const ttstr &to) {
         if(from.length() && to.length()) {
             if(TVPCopyFile(from.AsU8String(), to.AsU8String())) {
-                TVPClearStorageCaches();
+                TVPClearLocalStorageCaches();
                 return true;
             }
         }

@@ -63,6 +63,11 @@ public:
 
     virtual tTJSBinaryStream *CreateStreamByIndex(tjs_uint idx) = 0;
 
+    // Archives that only store name hashes translate normalized names here.
+    virtual ttstr MapName(const ttstr &name) const { return name; }
+    // 'path' is empty or ends with '/'
+    virtual ttstr MapPath(const ttstr &path) const { return path; }
+
     //-- others, implemented in this class
 private:
     tTJSHashTable<ttstr, tjs_uint, tTJSHashFunc<ttstr>, 1024> Hash;
@@ -73,6 +78,10 @@ public:
 
 public:
     static void NormalizeInArchiveStorageName(ttstr &name);
+
+    // Auto path table key of a file name. Set once an archive with hashed
+    // names is opened, so plain and hashed names share one table.
+    static ttstr (*AutoPathKey)(const ttstr &file);
 
 private:
     void AddToHash();
@@ -277,6 +286,8 @@ TJS_EXP_FUNC_DEF(bool, TVPIsExistentStorage, (const ttstr &name));
 // this searches auto search path.
 
 TJS_EXP_FUNC_DEF(void, TVPClearStorageCaches, ());
+// For a changed file outside archives; keeps everything known about archives.
+void TVPClearLocalStorageCaches();
 
 // clear all internal storage related caches.
 void TVPRemoveFromStorageCache(const ttstr &name);

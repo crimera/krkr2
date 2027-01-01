@@ -6,6 +6,8 @@
 //---------------------------------------------------------------------------
 // tTVPArchive 基类实现（引擎与工具链共用）
 //---------------------------------------------------------------------------
+ttstr (*tTVPArchive::AutoPathKey)(const ttstr &file) = nullptr;
+
 void tTVPArchive::NormalizeInArchiveStorageName(ttstr &name) {
     if(name.IsEmpty())
         return;
@@ -62,7 +64,7 @@ tTJSBinaryStream *tTVPArchive::CreateStream(const ttstr &name) {
         AddToHash();
     }
 
-    tjs_uint *p = Hash.Find(name);
+    tjs_uint *p = Hash.Find(MapName(name));
     if(!p)
         TVPThrowExceptionMessage(TVPStorageInArchiveNotFound, name,
                                  ArchiveName);
@@ -80,7 +82,7 @@ bool tTVPArchive::IsExistent(const ttstr &name) {
         AddToHash();
     }
 
-    return Hash.Find(name) != nullptr;
+    return Hash.Find(MapName(name)) != nullptr;
 }
 
 //---------------------------------------------------------------------------

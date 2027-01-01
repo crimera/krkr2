@@ -11,8 +11,10 @@
 #pragma once
 
 #include "StorageIntf.h"
+#include "Hxv4.h"
 
 #include <atomic>
+#include <memory>
 
 /*[*/
 //---------------------------------------------------------------------------
@@ -122,6 +124,8 @@ public:
         // 只在建索引时用来（可选地）抛异常，建完就丢，读路径无法判断"拿到的
         // 存储字节到底是不是密文"。保留它是 B+ 方案可诊断性的前提。
         bool IsProtected{};
+        // Hxv4 content filter; null when the entry is stored unfiltered.
+        std::shared_ptr<const krkr::hxv4::Filter> Hxv4;
 
         bool operator<(const tArchiveItem &rhs) const {
             return this->Name < rhs.Name;
@@ -166,11 +170,22 @@ public:
 
     tTJSBinaryStream *CreateStreamByIndex(tjs_uint idx) override;
 
+    ttstr MapName(const ttstr &name) const override;
+    ttstr MapPath(const ttstr &path) const override;
+    [[nodiscard]] const krkr::hxv4::Filter *GetHxv4Filter(tjs_uint idx) const {
+        return ItemVector[idx].Hxv4.get();
+    }
+
     // 该归档里置了 TVP_XP3_FILE_PROTECTED 的条目数（读路径用来生成 "(+N
     // more)"）。
     [[nodiscard]] tjs_uint GetProtectedItemCount() const;
 
 private:
+    bool HashedNames = false;
+    // Replaces placeholder entries by the hashed names of an Hxv4 table.
+    void ApplyHxv4(tTJSBinaryStream *st, tjs_uint64 offset, tjs_uint size,
+                   unsigned flags, const ttstr &secondName);
+
     static bool FindChunk(const tjs_uint8 *data, const tjs_uint8 *name,
                           tjs_uint &start, tjs_uint &size);
 
