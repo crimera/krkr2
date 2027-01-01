@@ -1,6 +1,7 @@
 package org.github.krkr2
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.LocaleManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -16,6 +17,9 @@ import android.os.LocaleList
 import android.os.storage.StorageManager
 import android.provider.Settings
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.StyleSpan
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -84,6 +88,8 @@ class LauncherActivity : AppCompatActivity() {
         }
 
     private var launching = false
+    private var missingChecks = 0
+    private val missingCheck = Runnable { checkMissingFeatures() }
     val recent: MutableLiveData<String> = MutableLiveData()
 
     override fun onCreate(state: Bundle?) {
@@ -127,6 +133,13 @@ class LauncherActivity : AppCompatActivity() {
             pendingStorageAction = null
             action?.invoke()
         }
+        missingChecks = 0
+        checkMissingFeatures()
+    }
+
+    override fun onPause() {
+        window.decorView.removeCallbacks(missingCheck)
+        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -668,6 +681,91 @@ class LauncherActivity : AppCompatActivity() {
         )
     }
 
+    // GameActivity resumes us before its process is killed, so wait for the process to go.
+    private fun gameRunning(): Boolean {
+        val manager = getSystemService(ActivityManager::class.java) ?: return false
+        return manager.runningAppProcesses.orEmpty().any { it.processName == "$packageName:game" }
+    }
+
+    private fun checkMissingFeatures() {
+        val prefs = getPreferences(MODE_PRIVATE)
+        val path = prefs.getString("diagnosticGamePath", null) ?: return
+        val launched = prefs.getLong("diagnosticLaunchTime", 0L)
+        if (launched == prefs.getLong("missingCheckedLaunchTime", 0L)) return
+        if (gameRunning()) {
+            if (++missingChecks < MISSING_CHECK_LIMIT) {
+                window.decorView.postDelayed(missingCheck, MISSING_CHECK_MS)
+            }
+            return
+        }
+        prefs.edit().putLong("missingCheckedLaunchTime", launched).apply()
+        val items = missingNotice(gameLogDirectory(path), launched) ?: return
+        // Announce only what this game has not been missing before.
+        val seenKey = "missingSeen:$path"
+        val seen = prefs.getStringSet(seenKey, null).orEmpty()
+        val required = items.filter { !it.optional }.map(::missingKey).toSet()
+        val count = (required - seen).size
+        if (count == 0) return
+        prefs.edit().putStringSet(seenKey, seen + required).apply()
+        Snackbar.make(
+            findViewById(android.R.id.content),
+            resources.getQuantityString(R.plurals.missing_found, count, count),
+            MISSING_NOTICE_MS,
+        ).setAction(R.string.view) { showMissingDialog(File(path).name, items) }.show()
+    }
+
+    fun showMissingFeatures() {
+        val directory = diagnosticDirectory()
+        val items = directory?.let(::loadMissingItems).orEmpty()
+        if (items.isEmpty()) {
+            showTextDialog(getString(R.string.missing_features), getString(R.string.no_missing_features))
+            return
+        }
+        showMissingDialog(requireNotNull(directory).parentFile?.name.orEmpty(), items)
+    }
+
+    private fun showMissingDialog(gameName: String, items: List<MissingItem>) {
+        val (optional, required) = items.partition { it.optional }
+        val message = SpannableStringBuilder()
+        fun add(item: MissingItem) {
+            val label = when (item.kind) {
+                "plugin" -> getString(R.string.missing_kind_plugin)
+                "member" -> getString(R.string.missing_kind_member)
+                "function" -> getString(R.string.missing_kind_function)
+                "textcode" -> getString(R.string.missing_kind_textcode)
+                else -> item.kind
+            }
+            message.append(formatMissingItem(item, label)).append('\n')
+        }
+        required.forEach(::add)
+        if (optional.isNotEmpty()) {
+            if (required.isNotEmpty()) message.append('\n')
+            val start = message.length
+            message.append(getString(R.string.missing_optional)).append('\n')
+            message.setSpan(StyleSpan(Typeface.BOLD), start, message.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            optional.forEach(::add)
+        }
+        val text = TextView(this)
+        text.text = message
+        text.setTextIsSelectable(true)
+        text.setPadding(dp(24), dp(12), dp(24), 0)
+        val scroll = ScrollView(this)
+        scroll.addView(text)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.missing_features)
+            .setView(scroll)
+            .setNegativeButton(R.string.close, null)
+            .setPositiveButton(R.string.copy) { _, _ -> copyMissingReport(gameName, items) }
+            .show()
+    }
+
+    private fun copyMissingReport(gameName: String, items: List<MissingItem>) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val report = missingReport(gameName, environmentSnapshot().version, items)
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.missing_features), report))
+        Toast.makeText(this, R.string.missing_copied, Toast.LENGTH_LONG).show()
+    }
+
     fun copyEnvironmentInfo() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         if (clipboard == null) {
@@ -722,7 +820,11 @@ class LauncherActivity : AppCompatActivity() {
                 temporaryDirectory = staging
                 val temporary = File(staging, "diagnostics.zip")
                 EngineSettings.nativeExportDiagnostics(directory, temporary.absolutePath, details)
-                FileInputStream(temporary).use { input ->
+                val combined = File(staging, "combined.zip")
+                val archive = if (directory.isNotEmpty() &&
+                    addMissingReport(temporary, combined, File(directory))
+                ) combined else temporary
+                FileInputStream(archive).use { input ->
                     val output = contentResolver.openOutputStream(destination, "wt")
                         ?: throw IOException("Unable to open destination")
                     output.use { out -> input.copyTo(out) }
@@ -799,6 +901,9 @@ class LauncherActivity : AppCompatActivity() {
         private const val KEY_FILE = "hxv4.key"
         private const val MAX_KEY_SIZE = 4 * 1024 * 1024
         private const val SETTING_PREFIX = "setting_"
+        private const val MISSING_CHECK_MS = 500L
+        private const val MISSING_CHECK_LIMIT = 20
+        private const val MISSING_NOTICE_MS = 10000
 
         private fun engineArguments(text: String): List<String> {
             val arguments = ArrayList<String>()

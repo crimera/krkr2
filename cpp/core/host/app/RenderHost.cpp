@@ -1,3 +1,4 @@
+#include "TVPMissing.h"
 #include "RenderHost.h"
 
 #include <stdexcept>
@@ -105,6 +106,7 @@ namespace krkr::render {
     }
     void ReportUnsupportedOperation(const char *operation,
                                     const char *renderer) {
+        TVPReportMissing("function", operation, "Render");
         TVPShowSimpleMessageBox(ttstr(TJS_W("Operation \"")) + operation +
                                     TJS_W("\" is not supported under ") +
                                     renderer + TJS_W(" mode."),

@@ -42,6 +42,8 @@ internal fun AboutScreen(activity: LauncherActivity, modifier: Modifier) {
         SectionCard {
             AboutAction(stringResource(R.string.view_logs)) { activity.showLogs() }
             HorizontalDivider(color = MaterialTheme.colorScheme.surface)
+            AboutAction(stringResource(R.string.missing_features)) { activity.showMissingFeatures() }
+            HorizontalDivider(color = MaterialTheme.colorScheme.surface)
             AboutAction(
                 label = stringResource(R.string.export_diagnostic_report),
                 supporting = stringResource(R.string.diagnostic_privacy_short),

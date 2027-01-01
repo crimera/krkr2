@@ -696,18 +696,17 @@ namespace TJS {
 
         static void SetProperty(tTJSVariant *ra, const tjs_int32 *code);
 
-        static void GetPropertyIndirect(tTJSVariant *ra, const tjs_int32 *code,
-                                        tjs_uint32 flags);
+        void GetPropertyIndirect(tTJSVariant *ra, const tjs_int32 *code,
+                                 tjs_uint32 flags);
 
-        static void SetPropertyIndirect(tTJSVariant *ra, const tjs_int32 *code,
-                                        tjs_uint32 flags);
+        void SetPropertyIndirect(tTJSVariant *ra, const tjs_int32 *code,
+                                 tjs_uint32 flags);
 
         void OperatePropertyDirect(tTJSVariant *ra, const tjs_int32 *code,
                                    tjs_uint32 ope) const;
 
-        static void OperatePropertyIndirect(tTJSVariant *ra,
-                                            const tjs_int32 *code,
-                                            tjs_uint32 ope);
+        void OperatePropertyIndirect(tTJSVariant *ra, const tjs_int32 *code,
+                                     tjs_uint32 ope);
 
         static void OperateProperty(tTJSVariant *ra, const tjs_int32 *code,
                                     tjs_uint32 ope);
@@ -715,9 +714,8 @@ namespace TJS {
         void OperatePropertyDirect0(tTJSVariant *ra, const tjs_int32 *code,
                                     tjs_uint32 ope) const;
 
-        static void OperatePropertyIndirect0(tTJSVariant *ra,
-                                             const tjs_int32 *code,
-                                             tjs_uint32 ope);
+        void OperatePropertyIndirect0(tTJSVariant *ra, const tjs_int32 *code,
+                                      tjs_uint32 ope);
 
         static void OperateProperty0(tTJSVariant *ra, const tjs_int32 *code,
                                      tjs_uint32 ope);
@@ -732,6 +730,14 @@ namespace TJS {
 
         static void TypeOfMemberIndirect(tTJSVariant *ra, const tjs_int32 *code,
                                          tjs_uint32 flags);
+
+        void ReportMissingMember(iTJSDispatch2 *object, const tjs_char *name,
+                                 tjs_int codepos) const;
+
+        // Like TJSThrowFrom_tjs_error, but records members the engine lacks
+        void ThrowMemberError(tjs_error hr, const tjs_char *name,
+                              iTJSDispatch2 *object,
+                              const tjs_int32 *code) const;
 
         tjs_int CallFunction(tTJSVariant *ra, const tjs_int32 *code,
                              tTJSVariant **args, tjs_int numargs);

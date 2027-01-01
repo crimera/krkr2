@@ -1,5 +1,6 @@
 #include "TVPFileLog.h"
 #include "TVPInitLog.h"
+#include "TVPMissing.h"
 #include <krkr2/BuildInfo.hpp>
 #include <krkr2/Version.hpp>
 #include <nlohmann/json.hpp>
@@ -221,6 +222,7 @@ bool TVPStartFileLog(const fs::path &directory, bool clear,
         log.files = std::move(files);
         log.sink = std::move(sink);
         enabled.store(true);
+        TVPStartMissingReport(root);
         return true;
     } catch(const std::exception &e) {
         log.fail(e);

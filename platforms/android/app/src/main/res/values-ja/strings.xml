@@ -119,4 +119,18 @@
     <string name="language_english">English</string>
     <string name="language_chinese">简体中文</string>
     <string name="language_japanese">日本語</string>
-    <string name="language_korean">한국어</string></resources>
+    <string name="language_korean">한국어</string>
+    <string name="missing_features">不足している機能</string>
+    <string name="no_missing_features">不足している機能は見つかりませんでした</string>
+    <string name="missing_optional">任意</string>
+    <string name="view">表示</string>
+    <string name="copy">コピー</string>
+    <string name="missing_copied">レポートをコピーしました。</string>
+    <string name="missing_kind_plugin">プラグイン</string>
+    <string name="missing_kind_member">メンバー</string>
+    <string name="missing_kind_function">関数</string>
+    <string name="missing_kind_textcode">テキストコード</string>
+    <plurals name="missing_found">
+        <item quantity="other">不足している機能が%d件見つかりました</item>
+    </plurals>
+</resources>

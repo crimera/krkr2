@@ -9,6 +9,7 @@
 //---------------------------------------------------------------------------
 // CD-DA access interface
 //---------------------------------------------------------------------------
+#include "TVPMissing.h"
 #include "tjsCommHead.h"
 
 #include "CDDAIntf.h"
@@ -171,6 +172,7 @@ tTJSNC_CDDASoundBuffer::tTJSNC_CDDASoundBuffer() :
         TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                                 tTJSNI_CDDASoundBuffer);
 
+    TVPReportMissing("function", "position", "CDDASoundBuffer");
     // not yet implemented
 
     return TJS_S_OK;
@@ -181,6 +183,7 @@ TJS_BEGIN_NATIVE_PROP_SETTER {
     TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                             tTJSNI_CDDASoundBuffer);
 
+    TVPReportMissing("function", "position", "CDDASoundBuffer");
     // not yet implemented
 
     return TJS_S_OK;
@@ -193,6 +196,7 @@ TJS_BEGIN_NATIVE_PROP_DECL(paused){ TJS_BEGIN_NATIVE_PROP_GETTER{
     TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                             tTJSNI_CDDASoundBuffer);
 
+TVPReportMissing("function", "paused", "CDDASoundBuffer");
 // not yet implemented
 
 return TJS_S_OK;
@@ -203,6 +207,7 @@ TJS_BEGIN_NATIVE_PROP_SETTER {
     TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                             tTJSNI_CDDASoundBuffer);
 
+    TVPReportMissing("function", "paused", "CDDASoundBuffer");
     // not yet implemented
 
     return TJS_S_OK;
@@ -215,6 +220,7 @@ TJS_BEGIN_NATIVE_PROP_DECL(totalTime){ TJS_BEGIN_NATIVE_PROP_GETTER{
     TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                             tTJSNI_CDDASoundBuffer);
 
+TVPReportMissing("function", "totalTime", "CDDASoundBuffer");
 // not yet implemented
 
 return TJS_S_OK;
@@ -225,6 +231,7 @@ TJS_BEGIN_NATIVE_PROP_SETTER {
     TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                             tTJSNI_CDDASoundBuffer);
 
+    TVPReportMissing("function", "totalTime", "CDDASoundBuffer");
     // not yet implemented
 
     return TJS_S_OK;

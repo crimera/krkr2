@@ -118,4 +118,18 @@
     <string name="language_english">English</string>
     <string name="language_chinese">简体中文</string>
     <string name="language_japanese">日本語</string>
-    <string name="language_korean">한국어</string></resources>
+    <string name="language_korean">한국어</string>
+    <string name="missing_features">缺失功能</string>
+    <string name="no_missing_features">未发现缺失功能</string>
+    <string name="missing_optional">可选</string>
+    <string name="view">查看</string>
+    <string name="copy">复制</string>
+    <string name="missing_copied">已复制报告。</string>
+    <string name="missing_kind_plugin">插件</string>
+    <string name="missing_kind_member">成员</string>
+    <string name="missing_kind_function">函数</string>
+    <string name="missing_kind_textcode">文本代码</string>
+    <plurals name="missing_found">
+        <item quantity="other">发现 %d 项缺失功能</item>
+    </plurals>
+</resources>

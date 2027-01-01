@@ -15,6 +15,7 @@
 #include "tjsArray.h"
 #include "tjsBinarySerializer.h"
 #include "tjsDebug.h"
+#include "TVPMissing.h"
 
 namespace TJS {
     //---------------------------------------------------------------------------
@@ -45,6 +46,7 @@ namespace TJS {
                 return TJS_E_INVALIDOBJECT;
 
             // TODO: implement Dictionary.load()
+            TVPReportMissing("function", "load", "Dictionary");
             return TJS_S_OK;
         }
         TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/ load)
@@ -126,6 +128,7 @@ namespace TJS {
                 return TJS_E_INVALIDOBJECT;
 
             // TODO: implement Dictionary.save();
+            TVPReportMissing("function", "save", "Dictionary");
             return TJS_S_OK;
         }
         TJS_END_NATIVE_STATIC_METHOD_DECL(/*func.name*/ save)

@@ -147,6 +147,12 @@ namespace TJS {
 
     extern void TJSStackTracerPop();
 
+    // Where a script error is being raised; used instead of the stack tracer
+    // until cleared with nullptr.
+    extern void TJSSetErrorPosition(const tTJSInterCodeContext *context,
+                                    tjs_int codepos);
+    // Script name and 1-based line (0 if unknown) of the innermost script frame
+    extern bool TJSGetScriptPosition(ttstr &script, tjs_int &line);
     extern ttstr TJSGetStackTraceString(tjs_int limit = 0,
                                         const tjs_char *delimiter = nullptr);
 

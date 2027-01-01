@@ -1,3 +1,4 @@
+#include "TVPMissing.h"
 #include "TVPPlatform.h"
 #include <string>
 #include <vector>
@@ -760,6 +761,7 @@ public:
         if(numparams < 1)
             return TJS_E_BADPARAMCOUNT;
         G_PluginLog.warn("selectDirectory not implement yet");
+        TVPReportMissing("function", "selectDirectory", "Storages");
         return TJS_S_OK;
     }
 

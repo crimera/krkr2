@@ -13,8 +13,14 @@
 #include "LayerBitmapIntf.h"
 
 #include "log/TVPLog.h"
+#include "log/TVPMissing.h"
 
 extern FontRasterizer *GetCurrentRasterizer();
+
+// A formatting code that render() parses and then ignores.
+static void reportIgnoredCode(const char *code) {
+    TVPReportMissing("textcode", code, "TextRenderBase");
+}
 
 using RgbColor = uint32_t;
 
@@ -311,7 +317,10 @@ public:
     void resetFont();
     void resetStyle();
     tTJSVariant getKeyWait();
-    void setKeyWait(tTJSVariant) { throw "no support setKeyWait"; };
+    void setKeyWait(tTJSVariant) {
+        TVPReportMissing("function", "keyWait", "TextRenderBase");
+        throw "no support setKeyWait";
+    };
     int calcShowCount();
 
     // property accessor
@@ -493,6 +502,7 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
 
                             faceName += ch;
                         }
+                        reportIgnoredCode("%t");
                         break;
                     }
                     case 'f': {
@@ -590,9 +600,11 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
                     }
                     case 'B': // TODO: Big
                         dbg_print(TJS_W("big font"));
+                        reportIgnoredCode("%B");
                         break;
                     case 'S': // TODO: Small
                         dbg_print(TJS_W("small font"));
+                        reportIgnoredCode("%S");
                         break;
                     case 'r': // Reset
                         dbg_print(TJS_W("reset"));
@@ -601,12 +613,15 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
                         break;
                     case 'C': // TODO: Centre
                         dbg_print(TJS_W("centre"));
+                        reportIgnoredCode("%C");
                         break;
                     case 'R': // TODO: Right
                         dbg_print(TJS_W("right"));
+                        reportIgnoredCode("%R");
                         break;
                     case 'L': // TODO: Left
                         dbg_print(TJS_W("left"));
+                        reportIgnoredCode("%L");
                         break;
                     case 'l': {
                         dbg_print(TJS_W("left"));
@@ -619,6 +634,7 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
                             if(ch == ';')
                                 break;
                         }
+                        reportIgnoredCode("%l");
                         break;
                     }
                     case 'p': {
@@ -631,12 +647,14 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
                         int value = 0;
                         read_integer(text, i, value);
                         // TODO: text speed
+                        reportIgnoredCode("%d");
                         break;
                     }
                     case 'w': {
                         int value = 0;
                         read_integer(text, i, value);
                         // TODO: wait
+                        reportIgnoredCode("%w");
                         break;
                     }
                     case 'D': // %D[0-9]+; || %D$.+;
@@ -666,7 +684,7 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
 
                             // TODO: label?
                         }
-                        //
+                        reportIgnoredCode("%D");
                         break;
                     }
                     case '0':
@@ -754,6 +772,7 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
                 }
 
                 // TODO: implement ruby
+                reportIgnoredCode("[ruby]");
 
                 break;
             }
@@ -813,6 +832,7 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
                     graph += ch;
                 }
 
+                reportIgnoredCode("&graph;");
                 pushGraphicalCharacter(graph);
                 break;
             }
@@ -834,6 +854,7 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
                 }
 
                 // TODO: implement eval
+                reportIgnoredCode("$eval;");
 
                 break;
             }

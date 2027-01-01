@@ -14,6 +14,7 @@
 #include "tjsDebug.h"
 #include "tjsHashSearch.h"
 #include "tjsInterCodeGen.h"
+#include "tjsScriptBlock.h"
 #include "tjsGlobalStringMap.h"
 
 namespace TJS {
@@ -561,6 +562,20 @@ namespace TJS {
     };
 
     //---------------------------------------------------------------------------
+    static bool TJSGetContextPosition(const tTJSInterCodeContext *context,
+                                      tjs_int codepos, ttstr &script,
+                                      tjs_int &line) {
+        tTJSScriptBlock *block = context ? context->GetBlock() : nullptr;
+        if(!block || !block->GetName())
+            return false;
+        script = block->GetName();
+        line = codepos < 0
+            ? 0
+            : block->SrcPosToLine(context->CodePosToSrcPos(codepos)) + 1;
+        return true;
+    }
+
+    //---------------------------------------------------------------------------
     class tTJSStackTracer {
         std::vector<tTJSStackRecord> Stack;
 
@@ -612,6 +627,16 @@ namespace TJS {
             tjs_uint top = size - 1;
             Stack[top].CodeBase = codebase;
             Stack[top].CodePtr = codeptr;
+        }
+
+        bool GetPosition(ttstr &script, tjs_int &line) {
+            if(Stack.empty())
+                return false;
+            const tTJSStackRecord &rec = Stack.back();
+            const tjs_int codepos = rec.CodeBase && rec.CodePtr
+                ? (tjs_int)(*rec.CodePtr - rec.CodeBase)
+                : -1;
+            return TJSGetContextPosition(rec.Context, codepos, script, line);
         }
 
         ttstr GetTraceString(tjs_int limit, const tjs_char *delimiter) {
@@ -679,6 +704,23 @@ namespace TJS {
     void TJSStackTracerPop() {
         if(TJSStackTracer)
             TJSStackTracer->Pop();
+    }
+
+    //---------------------------------------------------------------------------
+    static thread_local const tTJSInterCodeContext *TJSErrorContext;
+    static thread_local tjs_int TJSErrorCodePos;
+
+    void TJSSetErrorPosition(const tTJSInterCodeContext *context,
+                             tjs_int codepos) {
+        TJSErrorContext = context;
+        TJSErrorCodePos = codepos;
+    }
+
+    bool TJSGetScriptPosition(ttstr &script, tjs_int &line) {
+        if(TJSErrorContext)
+            return TJSGetContextPosition(TJSErrorContext, TJSErrorCodePos,
+                                         script, line);
+        return TJSStackTracer && TJSStackTracer->GetPosition(script, line);
     }
 
     //---------------------------------------------------------------------------

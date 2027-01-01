@@ -9,6 +9,7 @@
 //---------------------------------------------------------------------------
 // MIDI sequencer interface
 //---------------------------------------------------------------------------
+#include "TVPMissing.h"
 #include "tjsCommHead.h"
 
 #include "MIDIIntf.h"
@@ -172,6 +173,7 @@ tTJSNC_MIDISoundBuffer::tTJSNC_MIDISoundBuffer() :
         TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                                 tTJSNI_MIDISoundBuffer);
 
+    TVPReportMissing("function", "position", "MIDISoundBuffer");
     // not yet implemented
 
     return TJS_S_OK;
@@ -182,6 +184,7 @@ TJS_BEGIN_NATIVE_PROP_SETTER {
     TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                             tTJSNI_MIDISoundBuffer);
 
+    TVPReportMissing("function", "position", "MIDISoundBuffer");
     // not yet implemented
 
     return TJS_S_OK;
@@ -194,6 +197,7 @@ TJS_BEGIN_NATIVE_PROP_DECL(paused){ TJS_BEGIN_NATIVE_PROP_GETTER{
     TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                             tTJSNI_MIDISoundBuffer);
 
+TVPReportMissing("function", "paused", "MIDISoundBuffer");
 // not yet implemented
 
 return TJS_S_OK;
@@ -204,6 +208,7 @@ TJS_BEGIN_NATIVE_PROP_SETTER {
     TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                             tTJSNI_MIDISoundBuffer);
 
+    TVPReportMissing("function", "paused", "MIDISoundBuffer");
     // not yet implemented
 
     return TJS_S_OK;
@@ -216,6 +221,7 @@ TJS_BEGIN_NATIVE_PROP_DECL(totalTime){ TJS_BEGIN_NATIVE_PROP_GETTER{
     TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                             tTJSNI_MIDISoundBuffer);
 
+TVPReportMissing("function", "totalTime", "MIDISoundBuffer");
 // not yet implemented
 
 return TJS_S_OK;
@@ -226,6 +232,7 @@ TJS_BEGIN_NATIVE_PROP_SETTER {
     TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this, /*var. type*/
                             tTJSNI_MIDISoundBuffer);
 
+    TVPReportMissing("function", "totalTime", "MIDISoundBuffer");
     // not yet implemented
 
     return TJS_S_OK;

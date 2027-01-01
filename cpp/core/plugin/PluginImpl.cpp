@@ -14,6 +14,7 @@
 #include <wctype.h>
 
 #include "TVPLog.h"
+#include "TVPMissing.h"
 
 #include "tjsCommHead.h"
 
@@ -85,12 +86,22 @@ ttstr TVPGetPluginModuleId(const ttstr &_name) {
 }
 
 //---------------------------------------------------------------------------
+// Plug-ins whose job the engine does itself.
+static bool TVPIsOptionalPlugin(const ttstr &name) {
+    ttstr id(TVPGetPluginModuleId(name));
+    return id == TJS_W("wuvorbis.dll") || id == TJS_W("wuopus.dll") ||
+        id == TJS_W("krmovie.dll");
+}
+
+//---------------------------------------------------------------------------
 void TVPLoadPlugin(const ttstr &name) {
     auto pluginName = name;
     if(TVPLoadInternalPlugin(pluginName)) {
         G_PluginLog.debug("Loading Plugin: {} Success", name.AsU8String());
     } else {
         G_PluginLog.error("Loading Plugin: {} Failed", name.AsU8String());
+        TVPReportMissing("plugin", TVPExtractStorageName(name).AsU8String(), {},
+                         TVPIsOptionalPlugin(name));
     }
 }
 

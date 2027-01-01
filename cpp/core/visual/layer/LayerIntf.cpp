@@ -24,6 +24,7 @@
 #include <spdlog/spdlog.h>
 
 #include "tjsArray.h"
+#include "TVPMissing.h"
 #include "LayerIntf.h"
 #include "MsgIntf.h"
 #include "LayerBitmapIntf.h"
@@ -11948,6 +11949,8 @@ tTJSNC_Font::tTJSNC_Font() : tTJSNativeClass(TJS_W("Font")) {
         ttstr caption = *param[1];
         ttstr prompt = *param[2];
         ttstr samplestring = *param[3];
+
+        TVPReportMissing("function", "doUserSelect", "Font");
 
         tjs_int ret = // TODO: implement it ?
 #if 0

@@ -158,3 +158,28 @@ NDK/API、Windows/Apple SDK、LTO/Sanitizer/SIMD 等）；顶层的 `engine`、`
 宿主在正常启动前识别 `--version` 与 `--build-info`：前者只输出版本号，后者输出
 纯 JSON 构建信息；两者随后以成功状态立即退出，不进入窗口创建、游戏加载或正常
 运行时初始化流程。命令行输出同样遵守上述隐私约束。
+
+## 缺失功能记录
+
+游戏脚本用到引擎没有实现的内容时，`TVPReportMissing`（`cpp/core/log/TVPMissing.cpp`）
+按 kind + owner + name 每次会话记录一次，最多 500 条：打一条 `[core]` warn，例如
+`Missing feature: function TextRenderBase.keyWait (multilang.tjs:68)`，并向日志目录里的
+`krkr.missing.jsonl`（与 `krkr.console.log` 同目录）追加一行。Android 启动器读取这个文件。
+
+```json
+{"kind":"plugin","name":"wuvorbis.dll","optional":true}
+```
+
+`owner`、`script`、`line` 未知时省略。`member` 在抛错处取脚本位置；其余种类依赖 TJS2 调用栈，
+只有 `-debug=yes` 时才带位置。文件记录开启时重建该文件，之后逐条写入并关闭；
+文件记录关闭时不写。目标是符号链接或非普通文件时跳过，写入失败不影响游戏。
+
+| kind | 来源 |
+|---|---|
+| `plugin` | `Plugins.link` 或自动加载的插件不存在；`wuvorbis`、`wuopus`、`krmovie` 由引擎自身承担，记为 `optional` |
+| `function` | 已注册但什么都不做或直接抛错的接口 |
+| `textcode` | `TextRenderBase.render()` 解析后忽略的格式代码 |
+| `member` | 访问原生类或其直接实例上不存在的成员而抛错 |
+
+`member` 不包括脚本类（含继承原生类的脚本子类）的对象、Dictionary、Array、全局变量查找和
+`typeof`；只在 TJS2 后端记录。

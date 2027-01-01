@@ -17,6 +17,7 @@
 #include "tjsArray.h"
 #include "ScriptMgnIntf.h"
 #include "TVPLog.h"
+#include "TVPMissing.h"
 #include "StorageIntf.h"
 #include "DebugIntf.h"
 #include "WindowIntf.h"
@@ -471,6 +472,15 @@ void TVPInitScriptEngine() {
 
     // create script engine object
     TVPScriptEngine = new tTJS(backend);
+    TVPSetScriptLocator([](std::string &script, int &line) {
+        ttstr name;
+        tjs_int position = 0;
+        if(!TJS::TJSGetScriptPosition(name, position))
+            return false;
+        script = name.AsU8String();
+        line = position;
+        return true;
+    });
     TVPAddImportantLog(ttstr(TJS_W("Script backend: ")) +
                        (backend == tTJSScriptBackend::Ciallang
                             ? TJS_W("ciallang")

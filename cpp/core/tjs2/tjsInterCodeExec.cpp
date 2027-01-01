@@ -29,6 +29,7 @@
 #include <thread>
 #include <fmt/format.h>
 #include "TVPLog.h"
+#include "TVPMissing.h"
 
 namespace TJS {
     namespace {
@@ -1526,6 +1527,51 @@ namespace TJS {
             (r++)->Clear();
     }
 
+    // Reports a member missing from a built-in class or a direct instance of
+    // one. Script objects, Dictionary and Array are not reported.
+    void tTJSInterCodeContext::ReportMissingMember(iTJSDispatch2 *object,
+                                                   const tjs_char *name,
+                                                   tjs_int codepos) const {
+        if(!object || !name || !*name)
+            return;
+        auto *cls = dynamic_cast<tTJSNativeClass *>(object);
+        if(!cls) {
+            tTJSVariant className, classValue;
+            if(!dynamic_cast<tTJSCustomObject *>(object) ||
+               object->ClassInstanceInfo(TJS_CII_GET, 0, &className) !=
+                   TJS_S_OK)
+                return;
+            iTJSDispatch2 *global = Block->GetTJS()->GetGlobalNoAddRef();
+            if(TJS_FAILED(global->PropGet(TJS_IGNOREPROP,
+                                          ttstr(className).c_str(), nullptr,
+                                          &classValue, global)) ||
+               classValue.Type() != tvtObject)
+                return;
+            cls =
+                dynamic_cast<tTJSNativeClass *>(classValue.AsObjectNoAddRef());
+            if(!cls)
+                return;
+        }
+        const ttstr owner(cls->getClassName());
+        if(owner == TJS_W("Dictionary") || owner == TJS_W("Array"))
+            return;
+        TJSSetErrorPosition(this, codepos);
+        TVPReportMissing("member", ttstr(name).AsU8String(),
+                         owner.AsU8String());
+        TJSSetErrorPosition(nullptr, 0);
+    }
+
+    //---------------------------------------------------------------------------
+    void tTJSInterCodeContext::ThrowMemberError(tjs_error hr,
+                                                const tjs_char *name,
+                                                iTJSDispatch2 *object,
+                                                const tjs_int32 *code) const {
+        if(hr == TJS_E_MEMBERNOTFOUND)
+            ReportMissingMember(object, name,
+                                static_cast<tjs_int>(code - CodeArea));
+        TJSThrowFrom_tjs_error(hr, name);
+    }
+
     //---------------------------------------------------------------------------
     void tTJSInterCodeContext::GetPropertyDirect(tTJSVariant *ra,
                                                  const tjs_int32 *code,
@@ -1552,8 +1598,8 @@ namespace TJS {
                         TJS_GET_VM_REG_ADDR(ra, code[1]),
                         clo.ObjThis ? clo.ObjThis : ra[-1].AsObjectNoAddRef());
         if(TJS_FAILED(hr))
-            TJSThrowFrom_tjs_error(
-                hr, TJS_GET_VM_REG(DataArea, code[3]).GetString());
+            ThrowMemberError(hr, TJS_GET_VM_REG(DataArea, code[3]).GetString(),
+                             clo.Object, code);
     }
 
     //---------------------------------------------------------------------------
@@ -1586,8 +1632,8 @@ namespace TJS {
                              clo.ObjThis ? clo.ObjThis
                                          : ra[-1].AsObjectNoAddRef());
         if(TJS_FAILED(hr))
-            TJSThrowFrom_tjs_error(
-                hr, TJS_GET_VM_REG(DataArea, code[2]).GetString());
+            ThrowMemberError(hr, TJS_GET_VM_REG(DataArea, code[2]).GetString(),
+                             clo.Object, code);
     }
 
     //---------------------------------------------------------------------------
@@ -1647,7 +1693,7 @@ namespace TJS {
                     flags, *str, nullptr, TJS_GET_VM_REG_ADDR(ra, code[1]),
                     clo.ObjThis ? clo.ObjThis : ra[-1].AsObjectNoAddRef());
                 if(TJS_FAILED(hr))
-                    TJSThrowFrom_tjs_error(hr, *str);
+                    ThrowMemberError(hr, *str, clo.Object, code);
             } catch(...) {
                 if(str)
                     str->Release();
@@ -1706,7 +1752,7 @@ namespace TJS {
                         flags, *str, nullptr, TJS_GET_VM_REG_ADDR(ra, code[3]),
                         clo.ObjThis ? clo.ObjThis : ra[-1].AsObjectNoAddRef());
                 if(TJS_FAILED(hr))
-                    TJSThrowFrom_tjs_error(hr, *str);
+                    ThrowMemberError(hr, *str, clo.Object, code);
             } catch(...) {
                 if(str)
                     str->Release();
@@ -1755,8 +1801,8 @@ namespace TJS {
         }
         clo.Release();
         if(TJS_FAILED(hr))
-            TJSThrowFrom_tjs_error(
-                hr, TJS_GET_VM_REG(DataArea, code[3]).GetString());
+            ThrowMemberError(hr, TJS_GET_VM_REG(DataArea, code[3]).GetString(),
+                             clo.Object, code);
     }
 
     //---------------------------------------------------------------------------
@@ -1783,7 +1829,7 @@ namespace TJS {
                     TJS_GET_VM_REG_ADDR(ra, code[4]),
                     clo.ObjThis ? clo.ObjThis : ra[-1].AsObjectNoAddRef());
                 if(TJS_FAILED(hr))
-                    TJSThrowFrom_tjs_error(hr, *str);
+                    ThrowMemberError(hr, *str, clo.Object, code);
             } catch(...) {
                 if(str)
                     str->Release();
@@ -1854,8 +1900,8 @@ namespace TJS {
         }
         clo.Release();
         if(TJS_FAILED(hr))
-            TJSThrowFrom_tjs_error(
-                hr, TJS_GET_VM_REG(DataArea, code[3]).GetString());
+            ThrowMemberError(hr, TJS_GET_VM_REG(DataArea, code[3]).GetString(),
+                             clo.Object, code);
     }
 
     //---------------------------------------------------------------------------
@@ -1882,7 +1928,7 @@ namespace TJS {
                     nullptr,
                     clo.ObjThis ? clo.ObjThis : ra[-1].AsObjectNoAddRef());
                 if(TJS_FAILED(hr))
-                    TJSThrowFrom_tjs_error(hr, *str);
+                    ThrowMemberError(hr, *str, clo.Object, code);
             } catch(...) {
                 if(str)
                     str->Release();
@@ -2032,8 +2078,8 @@ namespace TJS {
                 TJSMapGlobalStringMap(TJS_W("undefined")));
             TJS_GET_VM_REG(ra, code[1]) = undefined_name;
         } else if(TJS_FAILED(hr))
-            TJSThrowFrom_tjs_error(
-                hr, TJS_GET_VM_REG(DataArea, code[3]).GetString());
+            ThrowMemberError(hr, TJS_GET_VM_REG(DataArea, code[3]).GetString(),
+                             clo.Object, code);
     }
 
     //---------------------------------------------------------------------------
@@ -2307,6 +2353,8 @@ namespace TJS {
                                                      tjs_int numargs) {
         tjs_error hr;
 
+        iTJSDispatch2 *target = nullptr; // for missing members
+
         TJS_BEGIN_FUNC_CALL_ARGS(code + 4)
 
         tTJSVariantType type = TJS_GET_VM_REG(ra, code[2]).Type();
@@ -2347,6 +2395,7 @@ namespace TJS {
             tTJSVariantClosure clo =
                 TJS_GET_VM_REG(ra, code[2]).AsObjectClosure();
             try {
+                target = clo.Object;
                 hr = clo.FuncCall(
                     0, name->GetString(), name->GetHint(),
                     code[1] ? TJS_GET_VM_REG_ADDR(ra, code[1]) : nullptr,
@@ -2370,8 +2419,9 @@ namespace TJS {
         TJS_END_FUNC_CALL_ARGS
 
         if(TJS_FAILED(hr))
-            TJSThrowFrom_tjs_error(
-                hr, ttstr(TJS_GET_VM_REG(DataArea, code[3])).c_str());
+            ThrowMemberError(hr,
+                             ttstr(TJS_GET_VM_REG(DataArea, code[3])).c_str(),
+                             target, code);
 
         return code_size + 4;
     }
@@ -2384,6 +2434,8 @@ namespace TJS {
         tjs_error hr;
 
         ttstr name = TJS_GET_VM_REG(ra, code[3]);
+
+        iTJSDispatch2 *target = nullptr; // for missing members
 
         TJS_BEGIN_FUNC_CALL_ARGS(code + 4)
 
@@ -2424,6 +2476,7 @@ namespace TJS {
             tTJSVariantClosure clo =
                 TJS_GET_VM_REG(ra, code[2]).AsObjectClosure();
             try {
+                target = clo.Object;
                 hr = clo.FuncCall(
                     0, name.c_str(), name.GetHint(),
                     code[1] ? TJS_GET_VM_REG_ADDR(ra, code[1]) : nullptr,
@@ -2447,7 +2500,7 @@ namespace TJS {
         TJS_END_FUNC_CALL_ARGS
 
         if(TJS_FAILED(hr))
-            TJSThrowFrom_tjs_error(hr, name.c_str());
+            ThrowMemberError(hr, name.c_str(), target, code);
 
         return code_size + 4;
     }
