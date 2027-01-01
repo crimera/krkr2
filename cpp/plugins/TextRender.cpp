@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 #define NCB_MODULE_NAME TJS_W("TextRender.dll")
 
@@ -87,7 +88,7 @@ struct TextRenderState {
     int lineSize = 0;
 
     bool renderOver = false;
-    int renderDelay = 1000;
+    double renderDelay = 0; // ms until every character is shown
     ttstr renderText = TJS_W("");
 
     // Size on screen: scripts shrink a language through fontScale.
@@ -162,6 +163,8 @@ struct TextRenderOptions {
 
     // false: wrap only between words, never inside a run of Latin letters
     bool word_break = true;
+    // Narrow characters take proportionally less time to appear
+    bool width_time_scale = false;
 
     // -------------------------------------------------------------- //
 
@@ -190,6 +193,7 @@ struct TextRenderOptions {
         getprop_ensure_deref(dict, begin, AsStringNoAddRef());
         getprop_ensure_deref(dict, end, AsStringNoAddRef());
         getprop_t(dict, word_break, static_cast<tjs_int>);
+        getprop_t(dict, width_time_scale, static_cast<tjs_int>);
     }
 
     static TextRenderState from(tTJSVariant t) {
@@ -218,6 +222,7 @@ struct CharacterInfo {
     RgbColor shadowColor = 0;
 
     ttstr text = TJS_W("");
+    double delay = 0; // ms after the start of the text
 
     // -------------------------------------------------------------- //
 
@@ -241,6 +246,7 @@ struct CharacterInfo {
         setprop_t(dict, shadowColor, static_cast<tjs_int>);
 
         setprop(dict, text);
+        setprop(dict, delay);
 
         auto res = tTJSVariant(dict, dict);
         dict->Release();
@@ -271,6 +277,7 @@ struct CharacterInfo {
         getprop_t(dict, shadowColor, static_cast<tjs_int>);
 
         getprop_ensure_deref(dict, text, AsStringNoAddRef());
+        getprop(dict, delay);
     }
 
     static TextRenderState from(tTJSVariant t) {
@@ -301,7 +308,7 @@ class TextRenderBase {
 public:
     TextRenderBase();
     virtual ~TextRenderBase();
-    bool render(tTJSString text, int autoIndent, int diff, int all,
+    bool render(tTJSString text, int autoIndent, double diff, int all,
                 bool _reserved);
     static tjs_error renderCallback(tTJSVariant *result, tjs_int count,
                                     tTJSVariant **params, iTJSDispatch2 *self);
@@ -321,7 +328,7 @@ public:
         TVPReportMissing("function", "keyWait", "TextRenderBase");
         throw "no support setKeyWait";
     };
-    int calcShowCount();
+    int calcShowCount(int time);
 
     // property accessor
     property_accessor(vertical, bool, m_vertical);
@@ -342,7 +349,7 @@ public:
     property_accessor(lineSize, int, m_state.lineSize);
 
     property_accessor(renderOver, bool, m_state.renderOver);
-    property_accessor(renderDelay, int, m_state.renderDelay);
+    property_accessor(renderDelay, double, m_state.renderDelay);
     property_accessor(renderLeft, int, m_x);
     int get_renderRight() const { return m_x + m_boxWidth; }
     void set_renderRight(int v) { m_boxWidth = v - m_x; };
@@ -378,9 +385,15 @@ private:
     int m_y = 0;
 
     int m_indent = 0;
+    // Indent wrapped lines to just after an opening quote that starts a line,
+    // until its closing quote. Negative also hangs a quote that starts the
+    // text to the left of it. All of this lasts for one render() call.
     int m_autoIndent = 0;
+    bool m_firstChar = true;
+    bool m_afterBreak = true; // no character since the start or a line break
+    int m_quoteLevel = 0;
+    int m_quote = -1; // the opening quote that set the indent
     bool m_overflow = false;
-    bool m_isBeginningOfLine = true;
     // 逐码元读入时先缓存高位代理，等低位代理到达再合成一个码点。
     tTVPCharCode m_pendingHighSurrogate = 0;
 
@@ -407,6 +420,13 @@ private:
     // class and supply the font through onFontChange / onGetTextWidth.
     iTJSDispatch2 *m_self = nullptr;
     tTVPCharCode m_lastChar = 0;
+
+    // Appearance time of the next and the last character, and time per
+    // character, in ms. Only meaningful during render().
+    double m_time = 0;
+    double m_lastTime = 0;
+    double m_diff = 0;
+    void forEachCharacter(const std::function<void(CharacterInfo &)> &visit);
 };
 
 enum TextRenderAlignment {
@@ -469,8 +489,29 @@ static void read_integer(tTJSString const &str, size_t &i, int &value) {
     }
 }
 
-bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
-                            bool same) {
+void TextRenderBase::forEachCharacter(
+    const std::function<void(CharacterInfo &)> &visit) {
+    for(auto &ch : m_characters)
+        visit(ch);
+    for(auto &ch : m_buffer)
+        visit(ch);
+}
+
+bool TextRenderBase::render(tTJSString text, int autoIndent, double diff,
+                            int all, bool same) {
+    // "same" text appears together with the previous one; otherwise everything
+    // rendered before is already visible.
+    if(!same) {
+        forEachCharacter([](CharacterInfo &ch) { ch.delay = 0; });
+        m_state.renderDelay = 0;
+    }
+    const size_t first = m_characters.size() + m_buffer.size();
+    m_diff = diff;
+    m_time = m_lastTime = 0;
+    m_autoIndent = autoIndent;
+    m_firstChar = m_afterBreak = true;
+    m_quoteLevel = 0;
+    m_quote = -1;
 
     m_pendingHighSurrogate = 0;
     auto const len = text.GetLen();
@@ -731,6 +772,7 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
                     case 'n':
                         flush();
                         performLinebreak();
+                        m_afterBreak = true;
                         break;
                     case 't':
                         pushCharacter('\t');
@@ -870,6 +912,18 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
 
     flushPendingHighSurrogate();
 
+    double total = m_lastTime + m_diff;
+    if(all > 0 && total > 0) { // fit into the given time
+        const double scale = all / total;
+        size_t index = 0;
+        forEachCharacter([&](CharacterInfo &ch) {
+            if(index++ >= first)
+                ch.delay *= scale;
+        });
+        total = all;
+    }
+    m_state.renderDelay = std::max(m_state.renderDelay, total);
+
     if(m_y > m_boxHeight) {
         m_overflow = true;
         set_renderOver(true);
@@ -883,23 +937,27 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
 
 void TextRenderBase::performLinebreak() {
     m_x = m_indent;
-    m_isBeginningOfLine = true;
     m_lastChar = 0;
-    m_y += std::max(m_state.scaledFontSize(), m_state.lineSize) + m_state.lineSpacing;
+    m_y += std::max(m_state.scaledFontSize(), m_state.lineSize) +
+        m_state.lineSpacing;
 }
 
 void TextRenderBase::pushGraphicalCharacter(ttstr const &graph) {
     // TODO: implement graphical characters
 }
 
-static bool findchInChars(const ttstr &str, tTVPCharCode ch) {
+static int indexInChars(const ttstr &str, tTVPCharCode ch) {
     const tjs_char *chz = str.c_str();
     for(int i = 0; chz[i] != L'\0'; i++) {
         if(static_cast<tTVPCharCode>(chz[i]) == ch) {
-            return true;
+            return i;
         }
     }
-    return false;
+    return -1;
+}
+
+static bool findchInChars(const ttstr &str, tTVPCharCode ch) {
+    return indexInChars(str, ch) >= 0;
 }
 
 static ttstr charCodeToTtstr(tTVPCharCode ch) {
@@ -960,7 +1018,8 @@ tjs_error TextRenderBase::renderCallback(tTJSVariant *result, tjs_int count,
     } scope{ render, render->m_self };
     render->m_self = self;
     render->updateFont();
-    const bool ok = render->render(ttstr(*params[0]), number(1), number(2),
+    const bool ok = render->render(ttstr(*params[0]), number(1),
+                                   count > 2 ? params[2]->AsReal() : 0,
                                    number(3), number(4) != 0);
     if(result)
         *result = static_cast<tjs_int>(ok);
@@ -969,7 +1028,8 @@ tjs_error TextRenderBase::renderCallback(tTJSVariant *result, tjs_int count,
 
 int TextRenderBase::measure(tTVPCharCode ch) {
     if(m_self) {
-        tTJSVariant text(charCodeToTtstr(ch)), size(m_state.scaledFontSize()), width;
+        tTJSVariant text(charCodeToTtstr(ch)), size(m_state.scaledFontSize()),
+            width;
         tTJSVariant *params[] = { &text, &size };
         if(TJS_SUCCEEDED(m_self->FuncCall(0, TJS_W("onGetTextWidth"), nullptr,
                                           &width, 2, params, m_self)) &&
@@ -984,8 +1044,8 @@ int TextRenderBase::measure(tTVPCharCode ch) {
 void TextRenderBase::pushCodePoint(tTVPCharCode ch) {
     auto isLeadingChar = findchInChars(m_options.leading, ch);
     auto isFollowingChar = findchInChars(m_options.following, ch);
-    auto isIndent = findchInChars(m_options.begin, ch);
-    auto isIndentDecr = findchInChars(m_options.end, ch);
+    const int opening = m_autoIndent ? indexInChars(m_options.begin, ch) : -1;
+    const int closing = m_autoIndent ? indexInChars(m_options.end, ch) : -1;
 
     uint32_t current;
 
@@ -1023,29 +1083,33 @@ void TextRenderBase::pushCodePoint(tTVPCharCode ch) {
         m_state.edgeColor,
         m_state.shadowColor,
         charCodeToTtstr(ch),
+        m_time,
     };
+    m_lastTime = m_time;
+    m_time += m_options.width_time_scale
+        ? m_diff * advance_width / (m_default.fontSize * m_state.fontScale)
+        : m_diff;
 
     m_buffer.push_back(std::move(info));
 
-    if(m_autoIndent) {
-        // pre-indent
-        if(m_isBeginningOfLine && m_autoIndent < 0) {
+    if(opening >= 0) {
+        if(m_autoIndent < 0 && m_firstChar)
             m_x -= advance_width;
+        if(m_afterBreak && m_quoteLevel == 0) {
+            m_quote = opening;
+            m_indent = m_x + advance_width + m_state.pitch;
         }
-
-        if(isIndent) {
-            m_indent = m_x + advance_width;
-            // TODO: register pair
-        }
-
-        if(isIndentDecr && m_indent > 0) {
-            flush(); // FIXME: not safe?
+        ++m_quoteLevel;
+    } else if(closing >= 0) {
+        if(m_quoteLevel == 1 && closing == m_quote) {
+            flush(); // the closing quote itself still wraps to the indent
             m_indent = 0;
         }
+        --m_quoteLevel;
     }
 
     m_mode = current;
-    m_isBeginningOfLine = false;
+    m_firstChar = m_afterBreak = false;
 }
 
 void TextRenderBase::flush(bool force) {
@@ -1112,17 +1176,26 @@ void TextRenderBase::setOption(tTJSVariant options) {
 }
 
 tTJSVariant TextRenderBase::getCharacters(int start, int end) {
-    // TODO: only (0, 0) is observed
+    // (0, 0) is everything; scripts draw characters in order of appearance
+    std::vector<const CharacterInfo *> order;
+    order.reserve(m_characters.size());
+    for(const auto &ch : m_characters)
+        order.push_back(&ch);
+    std::stable_sort(
+        order.begin(), order.end(),
+        [](const auto *a, const auto *b) { return a->delay < b->delay; });
+    const int count = static_cast<int>(order.size());
+    if((end < start) || (start == 0 && end == 0))
+        start = 0, end = count;
+    start = std::max(start, 0);
+    end = std::min(end, count);
+
     auto array = TJSCreateArrayObject();
     dbg_print(TVPFormatMessage(TJS_W("get characters: [%1, %2]"), start, end));
 
-    if((end < start) || (start == 0 && end == 0)) {
-        for(size_t i = 0, cnt = m_characters.size(); i < cnt; ++i) {
-            auto ch = m_characters[i].serialize();
-            array->PropSetByNum(TJS_MEMBERENSURE, i, &ch, array);
-        }
-    } else {
-        // TODO: unknown behaviour
+    for(int i = start; i < end; ++i) {
+        auto ch = order[i]->serialize();
+        array->PropSetByNum(TJS_MEMBERENSURE, i - start, &ch, array);
     }
 
     return tTJSVariant(array, array);
@@ -1140,7 +1213,6 @@ void TextRenderBase::clear() {
     m_y = 0;
     m_indent = 0;
 
-    m_isBeginningOfLine = true;
     m_lastChar = 0;
 
     updateFont();
@@ -1174,8 +1246,7 @@ void TextRenderBase::done() {
 
 void TextRenderBase::newline() {
     flush();
-    // Adds no blank line. m_isBeginningOfLine is not usable here: it stays set
-    // when flush() wraps the pending word onto a new line.
+    // Adds no blank line. flush() may already have wrapped onto a new one.
     if(!m_characters.empty() && m_characters.back().y == m_y)
         performLinebreak();
 }
@@ -1196,7 +1267,11 @@ tTJSVariant TextRenderBase::getKeyWait() {
     return ret;
 }
 
-int TextRenderBase::calcShowCount() { return m_characters.size(); }
+int TextRenderBase::calcShowCount(int time) {
+    return static_cast<int>(
+        std::count_if(m_characters.begin(), m_characters.end(),
+                      [time](const auto &ch) { return ch.delay <= time; }));
+}
 
 // register the class
 NCB_REGISTER_CLASS(TextRenderBase) {
