@@ -23,6 +23,7 @@ target_sources(${PROJECT_NAME} PRIVATE
     varfile.cpp
     saveStruct.cpp
     getabout.cpp
+    getLangName.cpp
     addFont.cpp
     wutcwf.cpp
     windowEx.cpp
