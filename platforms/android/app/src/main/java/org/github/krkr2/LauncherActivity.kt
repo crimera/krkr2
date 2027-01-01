@@ -703,7 +703,7 @@ class LauncherActivity : AppCompatActivity() {
         // Announce only what this game has not been missing before.
         val seenKey = "missingSeen:$path"
         val seen = prefs.getStringSet(seenKey, null).orEmpty()
-        val required = items.filter { !it.optional }.map(::missingKey).toSet()
+        val required = MissingGroups(items).required.map(::missingKey).toSet()
         val count = (required - seen).size
         if (count == 0) return
         prefs.edit().putStringSet(seenKey, seen + required).apply()
@@ -725,7 +725,7 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun showMissingDialog(gameName: String, items: List<MissingItem>) {
-        val (optional, required) = items.partition { it.optional }
+        val groups = MissingGroups(items)
         val message = SpannableStringBuilder()
         fun add(item: MissingItem) {
             val label = when (item.kind) {
@@ -737,14 +737,17 @@ class LauncherActivity : AppCompatActivity() {
             }
             message.append(formatMissingItem(item, label)).append('\n')
         }
-        required.forEach(::add)
-        if (optional.isNotEmpty()) {
-            if (required.isNotEmpty()) message.append('\n')
+        fun section(title: Int, items: List<MissingItem>) {
+            if (items.isEmpty()) return
+            if (message.isNotEmpty()) message.append('\n')
             val start = message.length
-            message.append(getString(R.string.missing_optional)).append('\n')
+            message.append(getString(title)).append('\n')
             message.setSpan(StyleSpan(Typeface.BOLD), start, message.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            optional.forEach(::add)
+            items.forEach(::add)
         }
+        groups.required.forEach(::add)
+        section(R.string.missing_unused, groups.unused)
+        section(R.string.missing_optional, groups.optional)
         val text = TextView(this)
         text.text = message
         text.setTextIsSelectable(true)

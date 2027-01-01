@@ -64,6 +64,24 @@ class MissingFeaturesTest {
     }
 
     @Test
+    fun separatesPluginsThatAreOnlyLoaded() = withDirectory { directory ->
+        val plugin = """{"kind":"plugin","name":"effect.dll","optional":false,"provides":["Echo","Delay"]}"""
+        val use = """{"kind":"member","name":"Echo","owner":"WaveSoundBuffer","optional":false}"""
+        val loaded = parseMissingItems("$plugin\n$optional")
+        assertEquals(listOf("effect.dll"), MissingGroups(loaded).unused.map { it.name })
+        assertTrue(MissingGroups(loaded).required.isEmpty())
+        assertTrue(missingReport("Game", "1.0", loaded).contains("Loaded, but not used so far:\neffect.dll"))
+        val file = File(directory, MISSING_FILE)
+        file.writeText("$plugin\n$optional\n")
+        assertNull(missingNotice(directory, 0L))
+
+        file.writeText("$plugin\n$optional\n$use\n")
+        val used = MissingGroups(requireNotNull(missingNotice(directory, 0L)))
+        assertTrue(used.unused.isEmpty())
+        assertEquals(listOf("effect.dll", "Echo"), used.required.map { it.name })
+    }
+
+    @Test
     fun capsItemsAndBytes() = withDirectory { directory ->
         assertEquals(MISSING_MAX_ITEMS, parseMissingItems("$required\n".repeat(600)).size)
         val padding = " ".repeat(MISSING_MAX_BYTES)

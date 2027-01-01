@@ -9,6 +9,8 @@
 // "Plugins" class implementation / Service for plug-ins
 //---------------------------------------------------------------------------
 #include <set>
+#include <string>
+#include <vector>
 #include <algorithm>
 #include <functional>
 #include <wctype.h>
@@ -94,6 +96,23 @@ static bool TVPIsOptionalPlugin(const ttstr &name) {
 }
 
 //---------------------------------------------------------------------------
+// Members that known but unimplemented plug-ins add to engine classes.
+static std::vector<std::string> TVPMissingPluginMembers(const ttstr &name) {
+    ttstr id(TVPGetPluginModuleId(name));
+    if(id == TJS_W("wfbasiceffect.dll"))
+        return { "DelayEffect",    "GainLimit",     "GraphicEqualizer",
+                 "MathAbs",        "MathConstAdd",  "MathConstMul",
+                 "OscBlit",        "OscBlitSaw",    "OscBlitSquare",
+                 "OscConst",       "OscFilter",     "OscLoop",
+                 "OscMix",         "OscModulate",   "OscNoise",
+                 "OscSineWave",    "RingModulation", "StkFreeVerb",
+                 "Vocoder" };
+    if(id == TJS_W("wftypicaldsp.dll"))
+        return { "WaveDSPFilter" };
+    return {};
+}
+
+//---------------------------------------------------------------------------
 void TVPLoadPlugin(const ttstr &name) {
     auto pluginName = name;
     if(TVPLoadInternalPlugin(pluginName)) {
@@ -101,7 +120,8 @@ void TVPLoadPlugin(const ttstr &name) {
     } else {
         G_PluginLog.error("Loading Plugin: {} Failed", name.AsU8String());
         TVPReportMissing("plugin", TVPExtractStorageName(name).AsU8String(), {},
-                         TVPIsOptionalPlugin(name));
+                         TVPIsOptionalPlugin(name),
+                         TVPMissingPluginMembers(name));
     }
 }
 

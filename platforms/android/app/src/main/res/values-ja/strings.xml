@@ -123,6 +123,7 @@
     <string name="missing_features">不足している機能</string>
     <string name="no_missing_features">不足している機能は見つかりませんでした</string>
     <string name="missing_optional">任意</string>
+    <string name="missing_unused">読み込みのみ（未使用）</string>
     <string name="view">表示</string>
     <string name="copy">コピー</string>
     <string name="missing_copied">レポートをコピーしました。</string>

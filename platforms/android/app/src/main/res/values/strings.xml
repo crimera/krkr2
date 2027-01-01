@@ -123,6 +123,7 @@
     <string name="missing_features">Missing features</string>
     <string name="no_missing_features">No missing features found</string>
     <string name="missing_optional">Optional</string>
+    <string name="missing_unused">Loaded, but not used so far</string>
     <string name="view">View</string>
     <string name="copy">Copy</string>
     <string name="missing_copied">Report copied.</string>

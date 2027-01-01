@@ -170,7 +170,8 @@ NDK/API、Windows/Apple SDK、LTO/Sanitizer/SIMD 等）；顶层的 `engine`、`
 {"kind":"plugin","name":"wuvorbis.dll","optional":true}
 ```
 
-`owner`、`script`、`line` 未知时省略。`member` 在抛错处取脚本位置；其余种类依赖 TJS2 调用栈，
+`owner`、`script`、`line` 未知时省略。`provides` 列出已知但未实现的插件会提供的成员；
+启动器在没有对应 `member` 记录时把该插件归为“已加载，但尚未使用”，也不发提示。`member` 在抛错处取脚本位置；其余种类依赖 TJS2 调用栈，
 只有 `-debug=yes` 时才带位置。文件记录开启时重建该文件，之后逐条写入并关闭；
 文件记录关闭时不写。目标是符号链接或非普通文件时跳过，写入失败不影响游戏。
 

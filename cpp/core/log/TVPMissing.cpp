@@ -57,7 +57,8 @@ void TVPStartMissingReport(const fs::path &directory) {
 }
 
 void TVPReportMissing(const char *kind, const std::string &name,
-                      const std::string &owner, bool optional) {
+                      const std::string &owner, bool optional,
+                      const std::vector<std::string> &provides) {
     try {
         std::string message;
         {
@@ -92,6 +93,8 @@ void TVPReportMissing(const char *kind, const std::string &name,
                 message += ')';
             }
             item["optional"] = optional;
+            if(!provides.empty())
+                item["provides"] = provides;
             report.lines.push_back(
                 item.dump(-1, ' ', false,
                           nlohmann::json::error_handler_t::replace) +

@@ -20,7 +20,23 @@ data class MissingItem(
     val script: String? = null,
     val line: Int? = null,
     val optional: Boolean = false,
+    val provides: List<String> = emptyList(),
 )
+
+// unused: plugins the game loads without having asked for anything they provide.
+class MissingGroups(items: List<MissingItem>) {
+    val optional = items.filter { it.optional }
+    val unused: List<MissingItem>
+    val required: List<MissingItem>
+
+    init {
+        val members = items.filter { it.kind == "member" }.map { it.name }.toSet()
+        val (unused, required) = items.filter { !it.optional }
+            .partition { it.provides.isNotEmpty() && it.provides.none(members::contains) }
+        this.unused = unused
+        this.required = required
+    }
+}
 
 // The engine may be killed mid-write, so anything incomplete is skipped.
 fun parseMissingItems(text: String): List<MissingItem> = text.lineSequence()
@@ -40,6 +56,8 @@ private fun parseMissingItem(line: String): MissingItem? {
             script = text("script"),
             line = (json.opt("line") as? Number)?.toInt(),
             optional = json.optBoolean("optional", false),
+            provides = json.optJSONArray("provides")
+                ?.let { names -> List(names.length()) { names.optString(it) } }.orEmpty(),
         )
     } catch (_: JSONException) {
         null
@@ -73,7 +91,7 @@ fun loadMissingItems(directory: File): List<MissingItem> {
 fun missingNotice(directory: File, launchTime: Long): List<MissingItem>? {
     val file = missingFile(directory) ?: return null
     if (file.lastModified() < launchTime) return null
-    return loadMissingItems(directory).takeIf { items -> items.any { !it.optional } }
+    return loadMissingItems(directory).takeIf { MissingGroups(it).required.isNotEmpty() }
 }
 
 // Identifies an item across sessions; the place that asked for it may differ.
@@ -90,12 +108,15 @@ fun formatMissingItem(item: MissingItem, kindLabel: String = item.kind): String 
 
 fun missingReport(gameName: String, version: String, items: List<MissingItem>): String = buildString {
     append("KrKr2 missing features\nGame: ").append(gameName).append("\nVersion: ").append(version).append('\n')
-    val (optional, required) = items.partition { it.optional }
-    required.forEach { append('\n').append(formatMissingItem(it)) }
-    if (optional.isNotEmpty()) {
-        append("\n\nOptional:")
-        optional.forEach { append('\n').append(formatMissingItem(it)) }
+    val groups = MissingGroups(items)
+    groups.required.forEach { append('\n').append(formatMissingItem(it)) }
+    fun section(title: String, items: List<MissingItem>) {
+        if (items.isEmpty()) return
+        append("\n\n").append(title).append(':')
+        items.forEach { append('\n').append(formatMissingItem(it)) }
     }
+    section("Loaded, but not used so far", groups.unused)
+    section("Optional", groups.optional)
 }
 
 // The native exporter only packs console logs, so the report is added to its archive here.
