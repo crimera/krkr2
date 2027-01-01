@@ -12,6 +12,12 @@
 //---------------------------------------------------------------------------
 #pragma once
 
+#include <map>
+#include <tuple>
+
+#include <ft2build.h>
+#include FT_TRUETYPE_TABLES_H
+
 #include "CharacterData.h"
 #include "FreeTypeFace.h"
 // #include "NativeFreeTypeDriver.h"
@@ -57,6 +63,9 @@ class tFreeTypeFace {
     tGlyphIndexToCharcodeVector *
         GlyphIndexToCharcodeVector; //!< グリフインデックスから文字コードへの変換マップ
     tjs_int Height; //!< フォントサイズ(高さ) in pixel
+    //! 文字送り量のキャッシュ (高さ, オプション, 文字コード)
+    std::map<std::tuple<tjs_int, tjs_uint32, tTVPCharCode>, tGlyphMetrics>
+        SizeCache;
 
     tjs_uint (*UnicodeToLocalChar)(
         tjs_char in); //!< SJISなどをUnicodeに変換する関数
@@ -94,17 +103,26 @@ public:
         return static_cast<tjs_char>(FT_Get_First_Char(FTFace, &gindex));
     }
 
+    // Windows places text by the typographic ascent (otmAscent). FreeType's own
+    // ascender includes line gap in some fonts and would push text down.
+    [[nodiscard]] tjs_int Ascender() const {
+        const auto *os2 = static_cast<const TT_OS2 *>(
+            FT_Get_Sfnt_Table(FTFace, FT_SFNT_OS2));
+        return os2 && os2->version != 0xffff && os2->sTypoAscender > 0
+            ? os2->sTypoAscender
+            : FTFace->ascender;
+    }
     [[nodiscard]] tjs_int GetAscent() const {
         tjs_int ppem = FTFace->size->metrics.y_ppem;
         tjs_int upe = FTFace->units_per_EM;
-        return FTFace->ascender * ppem / upe;
+        return Ascender() * ppem / upe;
     }
     void GetUnderline(tjs_int &pos, tjs_int &thickness) const {
         tjs_int ppem = FTFace->size->metrics.y_ppem;
         tjs_int upe = FTFace->units_per_EM;
         tjs_int liney = 0; // 下線の位置
         tjs_int height = FT_PosToInt(FTFace->size->metrics.height);
-        liney = ((FTFace->ascender - FTFace->underline_position) * ppem) / upe;
+        liney = ((Ascender() - FTFace->underline_position) * ppem) / upe;
         thickness = (FTFace->underline_thickness * ppem) / upe;
         if(thickness < 1)
             thickness = 1;
@@ -119,7 +137,7 @@ public:
         thickness = FTFace->underline_thickness * ppem / upe;
         if(thickness < 1)
             thickness = 1;
-        pos = FTFace->ascender * 7 * ppem / (10 * upe);
+        pos = Ascender() * 7 * ppem / (10 * upe);
     }
     tTVPCharacterData *GetGlyphFromCharcode(tTVPCharCode code);
     bool GetGlyphRectFromCharcode(struct tTVPRect &rt, tTVPCharCode code,

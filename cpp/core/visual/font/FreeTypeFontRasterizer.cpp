@@ -52,8 +52,7 @@ FreeTypeFontRasterizer::FreeTypeFontRasterizer() :
     AddRef();
 }
 FreeTypeFontRasterizer::~FreeTypeFontRasterizer() {
-
-    delete Face;
+    Faces.clear();
     Face = nullptr;
     if(FaceFallback) {
         delete FaceFallback;
@@ -67,8 +66,7 @@ void FreeTypeFontRasterizer::Release() {
     RefCount--;
     LastBitmap = nullptr;
     if(RefCount == 0) {
-
-        delete Face;
+        Faces.clear();
         Face = nullptr;
         if(FaceFallback) {
             delete FaceFallback;
@@ -99,15 +97,13 @@ void FreeTypeFontRasterizer::ApplyFont(const tTVPFont &font) {
     opt |= (font.Flags & TVP_TF_STRIKEOUT) ? TVP_TF_STRIKEOUT : 0;
     opt |= (font.Flags & TVP_TF_FONTFILE) ? TVP_FACE_OPTIONS_FILE : 0;
     bool recreate = false;
-    if(Face) {
-        if(Face->GetFontName() != stdname) {
-            delete Face;
-            Face = new tFreeTypeFace(stdname, opt);
+    if(!Face || Face->GetFontName() != stdname) {
+        auto &slot = Faces[stdname.c_str()];
+        if(!slot) {
+            slot = std::make_unique<tFreeTypeFace>(stdname, opt);
             recreate = true;
         }
-    } else {
-        Face = new tFreeTypeFace(stdname, opt);
-        recreate = true;
+        Face = slot.get();
     }
     Face->SetHeight(font.Height < 0 ? -font.Height : font.Height);
     if(recreate == false) {

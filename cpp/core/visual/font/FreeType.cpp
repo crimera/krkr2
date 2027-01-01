@@ -61,11 +61,8 @@ void TVPUninitializeFreeFont() {
 class tGenericFreeTypeFace : public tBaseFreeTypeFace {
 protected:
     FT_Face Face; //!< FreeType face オブジェクト
-    tTJSBinaryStream *File; //!< tTJSBinaryStream オブジェクト
+    std::shared_ptr<const std::vector<FT_Byte>> Data; //!< フォントファイル
     std::vector<ttstr> FaceNames; //!< Face名を列挙した配列
-
-private:
-    FT_StreamRec Stream;
 
 public:
     tGenericFreeTypeFace(const ttstr &fontname, tjs_uint32 options);
@@ -77,9 +74,6 @@ public:
 
 private:
     void Clear();
-    static unsigned long IoFunc(FT_Stream stream, unsigned long offset,
-                                unsigned char *buffer, unsigned long count);
-    static void CloseFunc(FT_Stream stream);
 
     bool OpenFaceByIndex(tjs_uint index, FT_Face &face);
 };
@@ -93,32 +87,16 @@ private:
  * 定数かTVP_FACE_OPTIONS_XXXX定数の組み合わせ)
  */
 tGenericFreeTypeFace::tGenericFreeTypeFace(const ttstr &fontname,
-                                           tjs_uint32 options) : File(nullptr) {
+                                           tjs_uint32 options) {
     // フィールドの初期化
     Face = nullptr;
-    memset(&Stream, 0, sizeof(Stream));
 
     try {
-        if(File) {
-            delete File;
-            File = nullptr;
-        }
-
         // ファイルを開く
-        File = TVPCreateFontStream(fontname);
-        if(File == nullptr) {
+        Data = TVPGetFontData(fontname);
+        if(!Data) {
             TVPThrowExceptionMessage(TVPCannotOpenFontFile, fontname);
         }
-
-        // FT_StreamRec の各フィールドを埋める
-        FT_StreamRec *fsr = &Stream;
-        fsr->base = 0;
-        fsr->size = static_cast<unsigned long>(File->GetSize());
-        fsr->pos = 0;
-        fsr->descriptor.pointer = this;
-        fsr->pathname.pointer = nullptr;
-        fsr->read = IoFunc;
-        fsr->close = CloseFunc;
 
         // Face をそれぞれ開き、Face名を取得して FaceNames に格納する
         tjs_uint face_num = 1;
@@ -159,10 +137,6 @@ tGenericFreeTypeFace::tGenericFreeTypeFace(const ttstr &fontname,
 tGenericFreeTypeFace::~tGenericFreeTypeFace() {
     if(Face)
         FT_Done_Face(Face), Face = nullptr;
-    if(File) {
-        delete File;
-        File = nullptr;
-    }
 }
 //---------------------------------------------------------------------------
 
@@ -180,40 +154,6 @@ FT_Face tGenericFreeTypeFace::GetFTFace() const { return Face; }
 void tGenericFreeTypeFace::GetFaceNameList(std::vector<ttstr> &dest) const {
     dest = FaceNames;
 }
-//---------------------------------------------------------------------------
-
-//---------------------------------------------------------------------------
-/**
- * FreeType 用 ストリーム読み込み関数
- */
-unsigned long tGenericFreeTypeFace::IoFunc(FT_Stream stream,
-                                           unsigned long offset,
-                                           unsigned char *buffer,
-                                           unsigned long count) {
-    tGenericFreeTypeFace *_this =
-        static_cast<tGenericFreeTypeFace *>(stream->descriptor.pointer);
-
-    size_t result;
-    if(count == 0) {
-        // seek
-        result = 0;
-        _this->File->SetPosition(offset);
-    } else {
-        // read
-        _this->File->SetPosition(offset);
-        _this->File->ReadBuffer(buffer, count);
-        result = count;
-    }
-
-    return (unsigned long)result;
-}
-//---------------------------------------------------------------------------
-
-//---------------------------------------------------------------------------
-/**
- * FreeType 用 ストリーム削除関数
- */
-void tGenericFreeTypeFace::CloseFunc(FT_Stream stream) {}
 //---------------------------------------------------------------------------
 
 //---------------------------------------------------------------------------
@@ -236,8 +176,9 @@ bool tGenericFreeTypeFace::OpenFaceByIndex(tjs_uint index, FT_Face &face) {
 
     FT_Open_Args args;
     memset(&args, 0, sizeof(args));
-    args.flags = FT_OPEN_STREAM;
-    args.stream = &Stream;
+    args.flags = FT_OPEN_MEMORY;
+    args.memory_base = Data->data();
+    args.memory_size = static_cast<FT_Long>(Data->size());
     args.driver = 0;
     args.num_params = 1;
     args.params = parameters;
@@ -491,7 +432,7 @@ tTVPCharacterData *tFreeTypeFace::GetGlyphFromCharcode(tTVPCharCode code) {
         // tGlyphBitmap を作成して返す
         // int baseline = (int)(FTFace->height + FTFace->descender) *
         // FTFace->size->metrics.y_ppem / FTFace->units_per_EM;
-        int baseline = (int)(FTFace->ascender) * FTFace->size->metrics.y_ppem /
+        int baseline = Ascender() * FTFace->size->metrics.y_ppem /
             FTFace->units_per_EM;
 
         glyph_bmp = new tTVPCharacterData(ft_bmp->buffer, ft_bmp->pitch,
@@ -540,7 +481,7 @@ bool tFreeTypeFace::GetGlyphRectFromCharcode(tTVPRect &rt, tTVPCharCode code,
     if(!LoadGlyphSlotFromCharcode(code))
         return false;
 
-    int baseline = (int)(FTFace->ascender) * FTFace->size->metrics.y_ppem /
+    int baseline = Ascender() * FTFace->size->metrics.y_ppem /
         FTFace->units_per_EM;
     /*
     FT_Render_Glyph でレンダリングしないと以下の各値は取得できない
@@ -619,12 +560,21 @@ bool tFreeTypeFace::GetGlyphMetricsFromCharcode(tTVPCharCode code,
  */
 bool tFreeTypeFace::GetGlyphSizeFromCharcode(tTVPCharCode code,
                                              tGlyphMetrics &metrics) {
+    const auto key = std::make_tuple(Height, Options, code);
+    const auto cached = SizeCache.find(key);
+    if(cached != SizeCache.end()) {
+        metrics = cached->second;
+        return true;
+    }
     if(!LoadGlyphSlotFromCharcode(code))
         return false;
 
     // メトリック構造体を作成
     metrics.CellIncX = FT_PosToInt(FTFace->glyph->metrics.horiAdvance);
     metrics.CellIncY = FT_PosToInt(FTFace->glyph->metrics.vertAdvance);
+    if(SizeCache.size() >= 16384)
+        SizeCache.clear();
+    SizeCache.emplace(key, metrics);
 
     return true;
 }

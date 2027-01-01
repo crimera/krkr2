@@ -2,7 +2,9 @@
 #include "tjs.h"
 #include "tjsHashSearch.h"
 #include <freetype/freetype.h>
+#include <memory>
 #include <string>
+#include <vector>
 
 const FT_Library TVPGetFontLibrary();
 void TVPReleaseFontLibrary();
@@ -12,6 +14,9 @@ int TVPEnumFontsProc(const ttstr &FontPath);
 void TVPGetAllFontList(std::vector<ttstr> &list);
 const ttstr &TVPGetDefaultFontName();
 tTJSBinaryStream *TVPCreateFontStream(const ttstr &fontname);
+// Whole font file, shared by every face that uses it. Null if unavailable.
+std::shared_ptr<const std::vector<FT_Byte>>
+TVPGetFontData(const ttstr &fontname);
 
 //---------------------------------------------------------------------------
 // 字体系统就绪化（FontSystem + 光栅器）

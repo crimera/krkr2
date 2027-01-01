@@ -102,19 +102,28 @@ static int TVPInternalEnumFonts(const FT_Byte *pBuf, int buflen,
         }
         if(FT_IS_SCALABLE(fontface)) {
             FT_UInt namecount = FT_Get_Sfnt_Name_Count(fontface);
+            // A bold file must not take over a family name that an earlier
+            // file already provides.
+            const bool bold = fontface->style_flags & FT_STYLE_FLAG_BOLD;
+            auto keepRegular = [bold](const ttstr &family) {
+                return bold && TVPFontNames.Find(family) != nullptr;
+            };
             int addCount = 0;
             for(FT_UInt j = 0; j < namecount; ++j) {
                 FT_SfntName name;
                 if(FT_Get_Sfnt_Name(fontface, j, &name)) {
                     continue;
                 }
-                if(name.name_id != TT_NAME_ID_FONT_FAMILY) {
+                // Scripts may also select a face by its full name, which is the
+                // only name that tells the weights of one family apart.
+                const bool fullName = name.name_id == TT_NAME_ID_FULL_NAME;
+                if(name.name_id != TT_NAME_ID_FONT_FAMILY && !fullName) {
                     continue;
                 }
                 if(name.platform_id != TT_PLATFORM_MICROSOFT) {
                     continue;
                 }
-                switch(name.language_id) { // for CJK names
+                if(!fullName) switch(name.language_id) { // for CJK names
                     case TT_MS_LANGID_JAPANESE_JAPAN:
                     case TT_MS_LANGID_CHINESE_GENERAL:
                     case TT_MS_LANGID_CHINESE_TAIWAN:
@@ -143,7 +152,8 @@ static int TVPInternalEnumFonts(const FT_Byte *pBuf, int buflen,
                 TVPFontNamePathInfo info;
                 info.Path = FontPath;
                 info.NativePath = NativePath;
-                TVPFontNames.Add(fontname, info);
+                if(fullName || !keepRegular(fontname))
+                    TVPFontNames.Add(fontname, info);
                 addCount = 1;
             }
             /*if (!addCount)*/ {
@@ -151,7 +161,8 @@ static int TVPInternalEnumFonts(const FT_Byte *pBuf, int buflen,
                 TVPFontNamePathInfo info;
                 info.Path = FontPath;
                 info.NativePath = NativePath;
-                TVPFontNames.Add(fontname, info);
+                if(!keepRegular(fontname))
+                    TVPFontNames.Add(fontname, info);
             }
             ++faceCount;
         }
@@ -256,6 +267,28 @@ tTJSBinaryStream *TVPCreateFontStream(const ttstr &fontname) {
         return new tTVPLocalFileStream(nativePath, nativePath, TJS_BS_READ);
     }
     return TVPCreateBinaryStreamForRead(info->Path, TJS_W(""));
+}
+
+std::shared_ptr<const std::vector<FT_Byte>>
+TVPGetFontData(const ttstr &fontname) {
+    using Data = std::shared_ptr<const std::vector<FT_Byte>>;
+    static std::map<std::u16string, Data> cache; // by file
+    TVPFontNamePathInfo *info = TVPFindFont(fontname);
+    if(!info)
+        info = TVPFontNames.Find(TVPResolvedDefaultFontName);
+    if(!info)
+        return nullptr;
+    auto &data = cache[info->Path.c_str()];
+    if(!data) {
+        std::unique_ptr<tTJSBinaryStream> stream(TVPCreateFontStream(fontname));
+        if(!stream)
+            return nullptr;
+        auto bytes = std::make_shared<std::vector<FT_Byte>>(
+            static_cast<size_t>(stream->GetSize()));
+        stream->ReadBuffer(bytes->data(), static_cast<tjs_uint>(bytes->size()));
+        data = std::move(bytes);
+    }
+    return data;
 }
 
 //---------------------------------------------------------------------------

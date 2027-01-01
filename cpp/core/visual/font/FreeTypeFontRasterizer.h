@@ -5,9 +5,15 @@
 #include "CharacterData.h"
 #include "FontRasterizer.h"
 
+#include <map>
+#include <memory>
+#include <string>
+
 class FreeTypeFontRasterizer : public FontRasterizer {
     tjs_int RefCount;
-    class tFreeTypeFace *Face; //!< Faceオブジェクト
+    class tFreeTypeFace *Face; //!< 現在の Face（Faces が所有）
+    // Scripts switch between a few fonts all the time; keep them open.
+    std::map<std::u16string, std::unique_ptr<class tFreeTypeFace>> Faces;
     class tFreeTypeFace *FaceFallback = nullptr;
     class tTVPNativeBaseBitmap *LastBitmap;
     tTVPFont CurrentFont;

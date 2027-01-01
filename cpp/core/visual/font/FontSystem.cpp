@@ -31,7 +31,8 @@ bool FontSystem::FontExists(const ttstr &name) {
     InitFontNames();
 
     int *t = TVPFontNames.Find(name);
-    return t != nullptr;
+    // The list above is taken once; scripts can add fonts afterwards.
+    return t != nullptr || TVPFindFont(name) != nullptr;
 }
 
 FontSystem::FontSystem() : FontNamesInit(false), DefaultLOGFONTCreated(false) {

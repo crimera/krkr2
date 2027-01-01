@@ -1,5 +1,8 @@
 #include "ncbind.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #define NCB_MODULE_NAME TJS_W("TextRender.dll")
 
 // #define dbg_print TVPAddLog
@@ -21,20 +24,7 @@ using RgbColor = uint32_t;
         d->PropSet(TJS_MEMBERENSURE, TJS_W(#p), nullptr, &v, d);               \
     }
 
-#define setprop_opt_t(d, p, ty)                                                \
-    if(NULL != p) {                                                            \
-        tTJSVariant v(ty(p));                                                  \
-        d->PropSet(TJS_MEMBERENSURE, TJS_W(#p), nullptr, &v, d);               \
-    } else {                                                                   \
-        tTJSVariant v;                                                         \
-        d->PropSet(TJS_MEMBERENSURE, TJS_W(#p), nullptr, &v, d);               \
-    }
-
 #define setprop(d, p) setprop_t(d, p, )
-
-#define setprop_opt(d, p) setprop_opt_t(d, p, )
-
-#define getprop_opt(d, p) getprop_opt_t(d, p, )
 
 #define getprop_t(d, p, ty)                                                    \
     {                                                                          \
@@ -42,17 +32,6 @@ using RgbColor = uint32_t;
         if(TJS_SUCCEEDED(d->PropGet(0, TJS_W(#p), nullptr, &v, d)) &&          \
            v.Type() != tvtVoid) {                                              \
             p = ty(v);                                                         \
-        }                                                                      \
-    }
-
-#define getprop_opt_t(d, p, ty)                                                \
-    {                                                                          \
-        tTJSVariant v;                                                         \
-        if(TJS_SUCCEEDED(d->PropGet(0, TJS_W(#p), nullptr, &v, d)) &&          \
-           v.Type() != tvtVoid) {                                              \
-            p = ty(v);                                                         \
-        } else {                                                               \
-            p = NULL;                                                          \
         }                                                                      \
     }
 
@@ -104,6 +83,11 @@ struct TextRenderState {
     bool renderOver = false;
     int renderDelay = 1000;
     ttstr renderText = TJS_W("");
+
+    // Size on screen: scripts shrink a language through fontScale.
+    int scaledFontSize() const {
+        return std::max(1, static_cast<int>(std::lround(fontSize * fontScale)));
+    }
 
     // -------------------------------------------------------------- //
 
@@ -163,12 +147,15 @@ struct TextRenderState {
 };
 
 struct TextRenderOptions {
-    const tjs_char *following = TJS_W(
+    ttstr following = TJS_W(
         "%),:;]}????。，、．：；゛゜ヽヾゝゞ々’”）〕］｝〉》」』】°′″℃￠％‰　!."
         "?=?????????????？！ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ");
-    const tjs_char *leading = TJS_W("\\$([{?‘“（〔［｛〈《「『【￥＄￡");
-    const tjs_char *begin = TJS_W("「『（‘“〔［｛〈《");
-    const tjs_char *end = TJS_W("」』）’”〕］｝〉》");
+    ttstr leading = TJS_W("\\$([{?‘“（〔［｛〈《「『【￥＄￡");
+    ttstr begin = TJS_W("「『（‘“〔［｛〈《");
+    ttstr end = TJS_W("」』）’”〕］｝〉》");
+
+    // false: wrap only between words, never inside a run of Latin letters
+    bool word_break = true;
 
     // -------------------------------------------------------------- //
 
@@ -191,6 +178,12 @@ struct TextRenderOptions {
         if(!dict) {
             return;
         }
+
+        getprop_ensure_deref(dict, following, AsStringNoAddRef());
+        getprop_ensure_deref(dict, leading, AsStringNoAddRef());
+        getprop_ensure_deref(dict, begin, AsStringNoAddRef());
+        getprop_ensure_deref(dict, end, AsStringNoAddRef());
+        getprop_t(dict, word_break, static_cast<tjs_int>);
     }
 
     static TextRenderState from(tTJSVariant t) {
@@ -213,8 +206,10 @@ struct CharacterInfo {
     int size = 0;
 
     RgbColor color = 0xffffff;
-    RgbColor edge = NULL; //
-    RgbColor shadow = NULL; //
+    bool edge = false;
+    bool shadow = false;
+    RgbColor edgeColor = 0;
+    RgbColor shadowColor = 0;
 
     ttstr text = TJS_W("");
 
@@ -234,8 +229,10 @@ struct CharacterInfo {
         setprop(dict, face);
 
         setprop_t(dict, color, static_cast<tjs_int>);
-        setprop_opt_t(dict, edge, static_cast<tjs_int>);
-        setprop_opt_t(dict, shadow, static_cast<tjs_int>);
+        setprop(dict, edge);
+        setprop(dict, shadow);
+        setprop_t(dict, edgeColor, static_cast<tjs_int>);
+        setprop_t(dict, shadowColor, static_cast<tjs_int>);
 
         setprop(dict, text);
 
@@ -262,8 +259,10 @@ struct CharacterInfo {
         getprop_ensure_deref(dict, face, AsStringNoAddRef());
 
         getprop_t(dict, color, static_cast<tjs_int>);
-        getprop_opt_t(dict, edge, static_cast<tjs_int>);
-        getprop_opt_t(dict, shadow, static_cast<tjs_int>);
+        getprop_t(dict, edge, static_cast<tjs_int>);
+        getprop_t(dict, shadow, static_cast<tjs_int>);
+        getprop_t(dict, edgeColor, static_cast<tjs_int>);
+        getprop_t(dict, shadowColor, static_cast<tjs_int>);
 
         getprop_ensure_deref(dict, text, AsStringNoAddRef());
     }
@@ -298,6 +297,8 @@ public:
     virtual ~TextRenderBase();
     bool render(tTJSString text, int autoIndent, int diff, int all,
                 bool _reserved);
+    static tjs_error renderCallback(tTJSVariant *result, tjs_int count,
+                                    tTJSVariant **params, iTJSDispatch2 *self);
     void setRenderSize(int width, int height);
     void setDefault(tTJSVariant defaultSettings);
     void setOption(tTJSVariant options);
@@ -391,6 +392,12 @@ private:
     void performLinebreak();
     void flush(bool force = false);
     void updateFont();
+    int measure(tTVPCharCode ch);
+
+    // Script object, only set while render() runs. Scripts derive from this
+    // class and supply the font through onFontChange / onGetTextWidth.
+    iTJSDispatch2 *m_self = nullptr;
+    tTVPCharCode m_lastChar = 0;
 };
 
 enum TextRenderAlignment {
@@ -508,6 +515,7 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
                             TJS_W("change font face name: %1"), faceName));
 
                         m_state.face = faceName;
+                        updateFont();
 
                         break;
                     }
@@ -589,6 +597,7 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
                     case 'r': // Reset
                         dbg_print(TJS_W("reset"));
                         resetFont();
+                        updateFont();
                         break;
                     case 'C': // TODO: Centre
                         dbg_print(TJS_W("centre"));
@@ -852,17 +861,18 @@ bool TextRenderBase::render(tTJSString text, int autoIndent, int diff, int all,
 }
 
 void TextRenderBase::performLinebreak() {
-    auto rasterizer = GetCurrentRasterizer();
     m_x = m_indent;
     m_isBeginningOfLine = true;
-    m_y += rasterizer->GetAscentHeight() + m_state.lineSpacing;
+    m_lastChar = 0;
+    m_y += std::max(m_state.scaledFontSize(), m_state.lineSize) + m_state.lineSpacing;
 }
 
 void TextRenderBase::pushGraphicalCharacter(ttstr const &graph) {
     // TODO: implement graphical characters
 }
 
-static bool findchInChars(const tjs_char *chz, tTVPCharCode ch) {
+static bool findchInChars(const ttstr &str, tTVPCharCode ch) {
+    const tjs_char *chz = str.c_str();
     for(int i = 0; chz[i] != L'\0'; i++) {
         if(static_cast<tTVPCharCode>(chz[i]) == ch) {
             return true;
@@ -908,6 +918,48 @@ void TextRenderBase::pushCharacter(tjs_char ch) {
     pushCodePoint(ch);
 }
 
+// Part of a word that must stay on one line when word_break is off.
+static bool isWordChar(tTVPCharCode ch) { return ch > 0x20 && ch < 0x2e80; }
+
+tjs_error TextRenderBase::renderCallback(tTJSVariant *result, tjs_int count,
+                                         tTJSVariant **params,
+                                         iTJSDispatch2 *self) {
+    auto *render = ncbInstanceAdaptor<TextRenderBase>::GetNativeInstance(self);
+    if(!render)
+        return TJS_E_NATIVECLASSCRASH;
+    if(count < 1)
+        return TJS_E_BADPARAMCOUNT;
+    auto number = [&](int i) {
+        return i < count ? static_cast<int>(params[i]->AsInteger()) : 0;
+    };
+    struct Scope {
+        TextRenderBase *render;
+        iTJSDispatch2 *previous;
+        ~Scope() { render->m_self = previous; }
+    } scope{ render, render->m_self };
+    render->m_self = self;
+    render->updateFont();
+    const bool ok = render->render(ttstr(*params[0]), number(1), number(2),
+                                   number(3), number(4) != 0);
+    if(result)
+        *result = static_cast<tjs_int>(ok);
+    return TJS_S_OK;
+}
+
+int TextRenderBase::measure(tTVPCharCode ch) {
+    if(m_self) {
+        tTJSVariant text(charCodeToTtstr(ch)), size(m_state.scaledFontSize()), width;
+        tTJSVariant *params[] = { &text, &size };
+        if(TJS_SUCCEEDED(m_self->FuncCall(0, TJS_W("onGetTextWidth"), nullptr,
+                                          &width, 2, params, m_self)) &&
+           width.Type() != tvtVoid)
+            return static_cast<int>(width.AsInteger());
+    }
+    int width = 0, height = 0;
+    GetCurrentRasterizer()->GetTextExtent(ch, width, height);
+    return width;
+}
+
 void TextRenderBase::pushCodePoint(tTVPCharCode ch) {
     auto isLeadingChar = findchInChars(m_options.leading, ch);
     auto isFollowingChar = findchInChars(m_options.following, ch);
@@ -924,16 +976,15 @@ void TextRenderBase::pushCodePoint(tTVPCharCode ch) {
         current = kTextRenderModeNormal;
     }
 
-    if(m_mode == kTextRenderModeFollowing || m_mode != kTextRenderModeLeading) {
+    const bool insideWord =
+        !m_options.word_break && isWordChar(m_lastChar) && isWordChar(ch);
+    if(m_mode != kTextRenderModeLeading && !insideWord) {
         flush();
     }
+    m_lastChar = ch;
 
-    auto rasterizer = GetCurrentRasterizer();
-    auto text_height = rasterizer->GetAscentHeight();
-
-    int advance_width = 0, advance_height = 0;
-
-    rasterizer->GetTextExtent(ch, advance_width, advance_height);
+    const int text_height = m_state.scaledFontSize();
+    const int advance_width = measure(ch);
 
     CharacterInfo info{
         m_state.bold,
@@ -946,8 +997,10 @@ void TextRenderBase::pushCodePoint(tTVPCharCode ch) {
         advance_width,
         text_height,
         m_state.chColor,
-        (m_state.edge ? m_state.edgeColor : 0),
-        (m_state.shadow ? m_state.shadowColor : 0),
+        m_state.edge,
+        m_state.shadow,
+        m_state.edgeColor,
+        m_state.shadowColor,
         charCodeToTtstr(ch),
     };
 
@@ -987,7 +1040,11 @@ void TextRenderBase::flush(bool force) {
         auto advance_width = ch.cw;
         auto new_x = advance_width + x + m_state.pitch;
 
-        if(m_boxWidth < new_x) {
+        // A space that does not fit hangs at the end of the line instead of
+        // indenting the next one.
+        const bool hanging = !m_options.word_break && m_buffer.size() == 1 &&
+            ch.text == TJS_W(" ");
+        if(m_boxWidth < new_x && !hanging) {
             if(force) {
                 performLinebreak();
                 x = m_x;
@@ -1055,7 +1112,7 @@ void TextRenderBase::clear() {
 
     m_characters.clear();
 
-    m_state = m_default;
+    resetFont();
     m_overflow = false;
 
     m_x = 0;
@@ -1063,14 +1120,22 @@ void TextRenderBase::clear() {
     m_indent = 0;
 
     m_isBeginningOfLine = true;
+    m_lastChar = 0;
 
     updateFont();
 }
 
 void TextRenderBase::updateFont() {
+    if(m_self) {
+        tTJSVariant font = m_state.serialize();
+        tTJSVariant *params[] = { &font };
+        m_self->FuncCall(0, TJS_W("onFontChange"), nullptr, nullptr, 1, params,
+                         m_self);
+        return;
+    }
     auto rasterizer = GetCurrentRasterizer();
     auto font = tTVPFont{
-        m_state.fontSize, // height of text
+        m_state.scaledFontSize(), // height of text
         static_cast<tjs_uint32>((m_state.bold ? TVP_TF_BOLD : 0) |
                                 (m_state.italic ? TVP_TF_ITALIC : 0)),
         0,
@@ -1086,9 +1151,14 @@ void TextRenderBase::done() {
     flush();
 }
 
-void TextRenderBase::resetFont() { m_state = m_default; }
+// fontScale is set once per language and outlives every reset.
+void TextRenderBase::resetFont() {
+    const double scale = m_state.fontScale;
+    m_state = m_default;
+    m_state.fontScale = scale;
+}
 
-void TextRenderBase::resetStyle() { m_state = m_default; }
+void TextRenderBase::resetStyle() { resetFont(); }
 
 tTJSVariant TextRenderBase::getKeyWait() {
     iTJSDispatch2 *dsp = TJSCreateArrayObject();
@@ -1103,7 +1173,7 @@ int TextRenderBase::calcShowCount() { return m_characters.size(); }
 NCB_REGISTER_CLASS(TextRenderBase) {
     Constructor();
 
-    NCB_METHOD(render);
+    NCB_METHOD_RAW_CALLBACK(render, &Class::renderCallback, 0);
     NCB_METHOD(setRenderSize);
     NCB_METHOD(setDefault);
     NCB_METHOD(setOption);
