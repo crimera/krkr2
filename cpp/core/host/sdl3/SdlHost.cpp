@@ -3171,8 +3171,10 @@ namespace krkr::sdl {
             const auto frame = SDL_GetTicksNS();
             if(session->background || frame < session->nextFrame)
                 return;
+            // Keep a fixed cadence: waking a little late must not push back
+            // every following frame. Only a missed frame restarts it.
             session->nextFrame =
-                std::max(frame, session->nextFrame) + session->frameInterval;
+                std::max(frame, session->nextFrame + session->frameInterval);
 #else
             const krkr::event::AnimationFrameHint animation;
             const auto workStart = pacedWindow ? SDL_GetTicksNS() : 0;
