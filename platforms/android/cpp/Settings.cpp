@@ -74,6 +74,24 @@ Java_org_github_krkr2_EngineSettings_probe(JNIEnv *env, jclass, jstring path,
     }
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_github_krkr2_EngineSettings_needsKey(JNIEnv *env, jclass,
+                                              jstring archive, jbyteArray key) {
+    try {
+        std::vector<std::uint8_t> bytes(
+            key ? static_cast<size_t>(env->GetArrayLength(key)) : 0);
+        if(!bytes.empty())
+            env->GetByteArrayRegion(key, 0, static_cast<jsize>(bytes.size()),
+                                    reinterpret_cast<jbyte *>(bytes.data()));
+        return krkr::launch::CheckKey(
+                   std::filesystem::u8path(FromJava(env, archive)), bytes) ==
+            krkr::launch::KeyState::Required;
+    } catch(const std::exception &error) {
+        report(env, error);
+        return JNI_FALSE;
+    }
+}
+
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_org_github_krkr2_EngineSettings_probeImages(JNIEnv *env, jclass,
                                                  jstring path,

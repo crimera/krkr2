@@ -1,6 +1,7 @@
 #include "GameProbe.h"
 #include "ProbeTitle.h"
 #include "LaunchTarget.h"
+#include "archive/xp3/Hxv4.h"
 #include <map>
 #include <cstdlib>
 #include <sstream>
@@ -114,6 +115,7 @@ namespace krkr::launch {
             std::map<std::string, Asset> layouts;
             Size base = 0;
             bool filtered = false;
+            std::string hxv4; // descriptor: offset, size, flags
             void remember(const std::string &name, View info, View segments) {
                 auto size = number(info, 4);
                 if(segments.size() > 28 * 1024)
@@ -251,12 +253,14 @@ namespace krkr::launch {
             }
             // Hxv4 archives open with a warning entry whose name and sizes are
             // deliberately invalid; the runtime ignores it as well.
-            static bool isHxv4(View data) {
+            bool isHxv4(View data) {
                 View tag;
                 while(!data.empty()) {
-                    chunk(data, tag);
-                    if(tag == "Hxv4")
+                    auto part = chunk(data, tag);
+                    if(tag == "Hxv4") {
+                        hxv4 = part;
                         return true;
+                    }
                 }
                 return false;
             }
@@ -530,6 +534,35 @@ namespace krkr::launch {
         if(image)
             return {};
         return result.dump(-1, ' ', false, Json::error_handler_t::replace);
+    }
+
+    KeyState CheckKey(const fs::path &archive,
+                      const std::vector<std::uint8_t> &key) {
+        try {
+            Index index;
+            index.archive(archive);
+            if(index.hxv4.empty())
+                return KeyState::NotNeeded;
+            const auto offset = number(index.hxv4, 0);
+            const auto size = number(index.hxv4, 8, 4);
+            const auto flags = number(index.hxv4, 12, 2);
+            check(size <= limit, "limit_exceeded");
+            if(!hxv4::LoadKeys(key))
+                return KeyState::Required;
+            std::vector<std::uint8_t> payload(size);
+            std::ifstream stream(archive, std::ios::binary);
+            stream.seekg(index.base + offset);
+            check(bool(stream.read(reinterpret_cast<char *>(payload.data()),
+                                   size)),
+                  "unreadable");
+            std::vector<hxv4::Record> records;
+            return hxv4::DecodeTable(payload, flags, records)
+                ? KeyState::Valid
+                : KeyState::Required;
+        } catch(Failure) {
+        } catch(const fs::filesystem_error &) {
+        }
+        return KeyState::NotNeeded; // let the engine report a broken archive
     }
 
     std::vector<std::string> ProbeImages(const fs::path &input,

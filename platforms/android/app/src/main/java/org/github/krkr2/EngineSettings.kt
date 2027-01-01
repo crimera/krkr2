@@ -9,6 +9,8 @@ internal object EngineSettings {
     external fun schema(): Array<String>
     external fun probe(path: String, image: Int): ByteArray?
     external fun probeImages(path: String, images: IntArray): Array<ByteArray?>?
+    // True when the archive is encrypted and the key file contents do not open it.
+    external fun needsKey(archive: String, key: ByteArray?): Boolean
     external fun checkLaunch(arguments: Array<String>)
     external fun nativeGetBuildInfo(): String?
     external fun nativeExportDiagnostics(logDirectory: String, outputZip: String, detailsJson: String)

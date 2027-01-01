@@ -13,6 +13,9 @@ dependency. Key material is game specific and never ships with the engine.
 - Once such an archive is open, the auto path table is keyed by file name hash
   for all sources (`tTVPArchive::AutoPathKey`), which keeps "last added path
   wins" across plain and hashed archives.
+- The Android launcher checks the key before starting a game. If it is missing or
+  does not match, the launcher offers to import one, tests it and saves it as
+  `hxv4.key` next to the archive.
 - Without a matching key file the archive is opened as an ordinary one and a
   warning is logged.
 - Listing an Hxv4 archive returns hashes, not names.

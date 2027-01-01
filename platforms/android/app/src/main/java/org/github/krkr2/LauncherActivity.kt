@@ -75,6 +75,14 @@ class LauncherActivity : AppCompatActivity() {
             }
         }
 
+    // Path, detected entry and title of the game waiting for a key file.
+    private var keyGame: Array<String>? = null
+
+    private val keyPicker: ActivityResultLauncher<Array<String>> =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) importKey(uri) else keyGame = null
+        }
+
     private var launching = false
     val recent: MutableLiveData<String> = MutableLiveData()
 
@@ -82,6 +90,7 @@ class LauncherActivity : AppCompatActivity() {
         super.onCreate(state)
         pendingDiagnosticsDirectory = state?.getString("diagnosticDirectory").orEmpty()
         pendingDiagnosticsJson = state?.getString("diagnosticJson") ?: "{}"
+        keyGame = state?.getStringArray("keyGame")
         try {
             settings = LauncherSettings(
                 File(filesDir, "settings.json"),
@@ -123,6 +132,7 @@ class LauncherActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("diagnosticDirectory", pendingDiagnosticsDirectory)
         outState.putString("diagnosticJson", pendingDiagnosticsJson)
+        outState.putStringArray("keyGame", keyGame)
         super.onSaveInstanceState(outState)
     }
 
@@ -400,6 +410,11 @@ class LauncherActivity : AppCompatActivity() {
                 }
                 target = selected.absolutePath
             }
+            if (needsKey(File(target))) {
+                appendLauncherLog(logDirectory, "Missing or wrong $KEY_FILE for $entry")
+                askForKey(arrayOf(path, detectedEntry, title.orEmpty()))
+                return false
+            }
             val arguments = arrayListOf("--game", target, "--log-dir", logDirectory.absolutePath)
             val script = entry.lowercase(Locale.ROOT).endsWith(".tjs")
             arguments.addAll(buildArguments(config, if (script) entry else ""))
@@ -425,6 +440,57 @@ class LauncherActivity : AppCompatActivity() {
             appendLauncherLog(logDirectory, "Launch failed: ${failure.message}")
             showError(failure.message)
             return false
+        }
+    }
+
+    private fun needsKey(archive: File): Boolean {
+        if (!archive.isFile) return false
+        val key = File(archive.parentFile, KEY_FILE)
+        val bytes = if (key.isFile && key.length() <= MAX_KEY_SIZE) key.readBytes() else null
+        return EngineSettings.needsKey(archive.path, bytes)
+    }
+
+    private fun askForKey(game: Array<String>) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.key_needed)
+            .setMessage(getString(R.string.key_needed_message, KEY_FILE))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.import_key) { _, _ ->
+                keyGame = game
+                try {
+                    keyPicker.launch(arrayOf("*/*"))
+                } catch (failure: ActivityNotFoundException) {
+                    keyGame = null
+                    showError(failure.message)
+                }
+            }
+            .show()
+    }
+
+    private fun importKey(uri: Uri) {
+        val (path, detectedEntry, title) = keyGame ?: return
+        keyGame = null
+        try {
+            val entry = settings.forGame(path).read("launchFile", "").ifEmpty { detectedEntry }
+            val archive = File(path, entry)
+            val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = ByteArray(MAX_KEY_SIZE + 1)
+                var size = 0
+                while (size < buffer.size) {
+                    val count = input.read(buffer, size, buffer.size - size)
+                    if (count < 0) break
+                    size += count
+                }
+                buffer.copyOf(size)
+            }
+            if (bytes == null || bytes.size > MAX_KEY_SIZE || EngineSettings.needsKey(archive.path, bytes)) {
+                showError(getString(R.string.key_mismatch))
+                return
+            }
+            File(archive.parentFile, KEY_FILE).replaceAtomically(bytes)
+            play(path, detectedEntry, title)
+        } catch (failure: Exception) {
+            showError(failure.message)
         }
     }
 
@@ -730,6 +796,8 @@ class LauncherActivity : AppCompatActivity() {
 
     companion object {
         private const val ARGUMENTS = "engineArguments"
+        private const val KEY_FILE = "hxv4.key"
+        private const val MAX_KEY_SIZE = 4 * 1024 * 1024
         private const val SETTING_PREFIX = "setting_"
 
         private fun engineArguments(text: String): List<String> {

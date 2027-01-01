@@ -50,6 +50,10 @@
     <string name="scan_denied">无法读取所选文件夹。</string>
     <string name="scan_cancelled">扫描已取消。</string>
     <string name="cannot_open">无法打开 %1$s。</string>
+    <string name="key_needed">需要密钥</string>
+    <string name="key_needed_message">此游戏已加密，需要专用的 %1$s 文件。密钥缺失，或属于其他游戏或版本。</string>
+    <string name="import_key">导入密钥</string>
+    <string name="key_mismatch">此密钥无法打开该游戏。</string>
     <string name="settings_invalid">无法读取 settings.json，请检查格式和版本。</string>
     <string name="hint_font">输入字体路径，留空使用系统字体。</string>
     <string name="memory_unlimited">无限制</string>

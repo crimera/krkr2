@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <functional>
@@ -12,4 +13,10 @@ namespace krkr::launch {
     // vector is aligned with `images`; unavailable entries are empty strings.
     std::vector<std::string> ProbeImages(const std::filesystem::path &input,
                                          const std::vector<unsigned> &images);
+
+    enum class KeyState { NotNeeded, Required, Valid };
+    // Tests Hxv4 key file contents against an archive. Replaces the
+    // process-wide keys, so never call it in a process that runs a game.
+    KeyState CheckKey(const std::filesystem::path &archive,
+                      const std::vector<std::uint8_t> &key);
 } // namespace krkr::launch

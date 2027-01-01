@@ -51,6 +51,10 @@
     <string name="scan_denied">選択したフォルダを読み取れません。</string>
     <string name="scan_cancelled">スキャンをキャンセルしました。</string>
     <string name="cannot_open">%1$s を開けません。</string>
+    <string name="key_needed">キーが必要です</string>
+    <string name="key_needed_message">このゲームは暗号化されており、専用の %1$s ファイルが必要です。キーが見つからないか、別のゲームまたはバージョンのものです。</string>
+    <string name="import_key">キーをインポート</string>
+    <string name="key_mismatch">このキーではこのゲームを開けません。</string>
     <string name="settings_invalid">settings.json を読み取れません。形式とバージョンを確認してください。</string>
     <string name="hint_font">フォントのパスを入力してください。空欄にするとシステムフォントを使用します。</string>
     <string name="memory_unlimited">制限なし</string>

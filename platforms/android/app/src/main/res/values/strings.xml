@@ -51,6 +51,10 @@
     <string name="scan_denied">Cannot read the selected folder.</string>
     <string name="scan_cancelled">Scan cancelled.</string>
     <string name="cannot_open">Cannot open %1$s.</string>
+    <string name="key_needed">Key needed</string>
+    <string name="key_needed_message">This game is encrypted and needs its own %1$s file. The key is missing or is for a different game or version.</string>
+    <string name="import_key">Import key</string>
+    <string name="key_mismatch">This key does not open this game.</string>
     <string name="settings_invalid">Cannot read settings.json. Check its format and version.</string>
     <string name="hint_font">Enter a font path or leave blank for the system font.</string>
     <string name="memory_unlimited">Unlimited</string>
