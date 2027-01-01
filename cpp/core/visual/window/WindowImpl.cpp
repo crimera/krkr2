@@ -1523,7 +1523,7 @@ bool tTJSNI_Window::GetVisible() const {
 }
 //---------------------------------------------------------------------------
 void tTJSNI_Window::SetVisible(bool s) {
-    FullScreenGuard();
+    // Games hide a full-screen window when they exit.
     if(_form)
         _form->SetVisibleFromScript(s);
 }
